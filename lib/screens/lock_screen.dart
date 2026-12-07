@@ -3,6 +3,27 @@ import 'package:provider/provider.dart';
 
 import '../services/lock.dart';
 
+/// Covers [child] (every page, dialog and sheet) while the app is locked, and
+/// keeps focus, the keyboard and screen readers out of it.
+class LockOverlay extends StatelessWidget {
+  final Widget child;
+  const LockOverlay({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final locked = context.watch<LockController>().locked;
+    return Stack(
+      children: [
+        ExcludeSemantics(
+          excluding: locked,
+          child: ExcludeFocus(excluding: locked, child: child),
+        ),
+        if (locked) const Positioned.fill(child: LockScreen()),
+      ],
+    );
+  }
+}
+
 class LockScreen extends StatefulWidget {
   const LockScreen({super.key});
   @override

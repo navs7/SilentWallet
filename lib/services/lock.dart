@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 
 import 'settings.dart';
@@ -64,6 +65,15 @@ class LockController extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
       }
     }
+  }
+
+  /// While locked, back leaves the app instead of closing the hidden page.
+  /// Runs before the Navigator because this observer is registered first.
+  @override
+  Future<bool> didPopRoute() async {
+    if (!locked) return false;
+    await SystemNavigator.pop();
+    return true;
   }
 
   void lockNow() {

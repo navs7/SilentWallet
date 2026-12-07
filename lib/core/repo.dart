@@ -323,11 +323,7 @@ class Repo extends ChangeNotifier {
   }
 
   /// Search across ALL dates: note, category, account name or amount.
-  Future<List<Tx>> search(
-    String query, {
-    SearchFilters? filters,
-    int limit = 500,
-  }) async {
+  Future<List<Tx>> search(String query, {SearchFilters? filters}) async {
     final out = <Tx>[];
     for (final t in await allTx()) {
       if (filters != null && !filters.matches(t)) continue;
@@ -339,7 +335,6 @@ class Repo extends ChangeNotifier {
         categoryName: category(t.categoryId)?.name,
       )) {
         out.add(t);
-        if (out.length >= limit) break;
       }
     }
     return out;
@@ -435,45 +430,53 @@ class Repo extends ChangeNotifier {
     }) {
       other[k] = await otherCategoryId(k); // may reload() the rule list
     }
-    for (final r in [...recurring].where((r) => r.active)) {
-      var changed = false;
-      var guard = 0;
-      while (!r.nextDue.isAfter(today) && guard++ < 1000) {
-        if (r.endDate != null && r.nextDue.isAfter(r.endDate!)) {
-          r.active = false;
+    // One transaction: entries and the rule's new date are saved together, so a
+    // killed app cannot post them twice. Rules are read inside it, so a second
+    // call running at the same time sees the advanced dates.
+    var changedAny = false;
+    await db.transaction((txn) async {
+      for (final row in await txn.query('recurring', where: 'active = 1')) {
+        final r = Recurring.fromMap(row);
+        var changed = false;
+        var guard = 0;
+        while (!r.nextDue.isAfter(today) && guard++ < 1000) {
+          if (r.endDate != null && r.nextDue.isAfter(r.endDate!)) {
+            r.active = false;
+            changed = true;
+            break;
+          }
+          await txn.insert(
+            'transactions',
+            Tx(
+              id: newId(),
+              type: r.type,
+              amount: r.amount,
+              accountId: r.accountId,
+              categoryId: r.categoryId ?? other[r.type],
+              note: r.title,
+              date: r.nextDue,
+              recurringId: r.id,
+            ).toMap(),
+          );
+          created++;
+          r.nextDue = nextOccurrence(
+            r.nextDue,
+            r.frequency,
+            anchorDay: r.anchorDay,
+          );
           changed = true;
-          break;
         }
-        await db.insert(
-          'transactions',
-          Tx(
-            id: newId(),
-            type: r.type,
-            amount: r.amount,
-            accountId: r.accountId,
-            categoryId: r.categoryId ?? other[r.type],
-            note: r.title,
-            date: r.nextDue,
-            recurringId: r.id,
-          ).toMap(),
-        );
-        created++;
-        r.nextDue = nextOccurrence(
-          r.nextDue,
-          r.frequency,
-          anchorDay: r.anchorDay,
-        );
-        changed = true;
+        if (changed) {
+          changedAny = true;
+          await txn.insert(
+            'recurring',
+            r.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
       }
-      if (changed) {
-        await db.insert(
-          'recurring',
-          r.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
-      }
-    }
-    if (created > 0) await reload();
+    });
+    if (changedAny) await reload();
     return created;
   }
 

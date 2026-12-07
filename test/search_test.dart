@@ -5,6 +5,23 @@ import 'package:silentwallet/core/search.dart';
 import 'test_support.dart';
 
 void main() {
+  test('search returns every match, so its totals are complete', () async {
+    final repo = FakeRepo(
+      txs: [
+        for (var i = 0; i < 600; i++)
+          Tx(
+            id: '$i',
+            type: TxType.expense,
+            amount: 100,
+            accountId: 'a',
+            note: 'tea',
+            date: DateTime(2026),
+          ),
+      ],
+    );
+    expect((await repo.search('tea')).length, 600);
+  });
+
   final day = DateTime(2026, 3, 10);
 
   group('txMatches', () {

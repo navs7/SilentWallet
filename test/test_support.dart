@@ -34,8 +34,13 @@ class FakeRepo extends Repo {
     txs.map((t) => (note: t.note, categoryId: t.categoryId, date: t.date)),
   );
 
+  int processCalls = 0;
+
   @override
-  Future<int> processRecurring() async => 0;
+  Future<int> processRecurring() async {
+    processCalls++;
+    return 0;
+  }
 
   /// Transactions saved through the UI (the real Repo would write the DB).
   final saved = <Tx>[];

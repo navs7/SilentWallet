@@ -695,6 +695,7 @@ void main() {
         find.textContaining('Repeats monthly'),
         findsOneWidget,
       ); // confirmation
+      expect(repo.processCalls, 1); // back-dated entries are added at once
     });
 
     testWidgets(

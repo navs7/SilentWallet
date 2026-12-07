@@ -190,7 +190,7 @@ class _TxListScreenState extends State<TxListScreen> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(14, 2, 14, 0),
                     child: Text(
-                      '${txs.length}${txs.length >= 500 ? '+' : ''} result${txs.length == 1 ? '' : 's'}${_filters.hasPeriod ? '' : ' across all dates'}',
+                      '${txs.length} result${txs.length == 1 ? '' : 's'}${_filters.hasPeriod ? '' : ' across all dates'}',
                       style: Theme.of(context).textTheme.labelMedium,
                     ),
                   ),

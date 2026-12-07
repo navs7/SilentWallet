@@ -49,7 +49,9 @@ class SilentWalletApp extends StatelessWidget {
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
       themeMode: settings.themeMode,
-      builder: compactText,
+      // The lock sits above the Navigator, so it covers pushed pages too.
+      builder: (context, child) =>
+          compactText(context, LockOverlay(child: child!)),
       home: const _Gate(),
     );
   }
@@ -85,13 +87,7 @@ class _GateState extends State<_Gate> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<Settings>();
-    final lock = context.watch<LockController>();
     if (!settings.onboarded) return const OnboardingScreen();
-    return Stack(
-      children: [
-        const HomeScreen(),
-        if (lock.locked) const Positioned.fill(child: LockScreen()),
-      ],
-    );
+    return const HomeScreen();
   }
 }

@@ -235,6 +235,13 @@ class RecurringScreen extends StatelessWidget {
                       onPressed: () async {
                         final amt = parseAmount(amount.text);
                         if (title.text.trim().isEmpty || amt == null) return;
+                        final when = scheduleOnSave(
+                          r,
+                          start: dayOf(start),
+                          frequency: freq,
+                          active: active,
+                          today: dayOf(DateTime.now()),
+                        );
                         await repo.saveRecurring(
                           Recurring(
                             id: r?.id ?? newId(),
@@ -244,8 +251,8 @@ class RecurringScreen extends StatelessWidget {
                             accountId: accountId,
                             categoryId: categoryId,
                             frequency: freq,
-                            nextDue: dayOf(start),
-                            anchorDay: start.day,
+                            nextDue: when.nextDue,
+                            anchorDay: when.anchorDay,
                             endDate: end,
                             active: active,
                           ),

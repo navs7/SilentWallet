@@ -286,7 +286,35 @@ DateTime nextOccurrence(DateTime d, Frequency f, {int? anchorDay}) {
       final lastDay = DateTime(d.year, d.month + 2, 0).day;
       return DateTime(d.year, d.month + 1, day > lastDay ? lastDay : day);
     case Frequency.yearly:
+      final day = anchorDay ?? d.day;
       final lastDay = DateTime(d.year + 1, d.month + 1, 0).day;
-      return DateTime(d.year + 1, d.month, d.day > lastDay ? lastDay : d.day);
+      return DateTime(d.year + 1, d.month, day > lastDay ? lastDay : day);
   }
+}
+
+/// The date and day-of-month to store when a rule is saved from the editor.
+/// If the date was left alone, the original day survives (a rule on the 31st
+/// edited while it sits on Feb 28), and a paused rule being switched on skips
+/// the dates it missed.
+({DateTime nextDue, int anchorDay}) scheduleOnSave(
+  Recurring? old, {
+  required DateTime start,
+  required Frequency frequency,
+  required bool active,
+  required DateTime today,
+}) {
+  // by day: after a time-zone change nextDue is no longer at midnight
+  final sameDate =
+      old != null &&
+      start == DateTime(old.nextDue.year, old.nextDue.month, old.nextDue.day);
+  final anchorDay = sameDate && frequency == old.frequency
+      ? old.anchorDay
+      : start.day;
+  var nextDue = start;
+  if (sameDate && !old.active && active) {
+    while (nextDue.isBefore(today)) {
+      nextDue = nextOccurrence(nextDue, frequency, anchorDay: anchorDay);
+    }
+  }
+  return (nextDue: nextDue, anchorDay: anchorDay);
 }

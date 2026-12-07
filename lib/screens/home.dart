@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/repo.dart';
-import '../services/lock.dart';
 import '../services/settings.dart';
 import 'accounts_screen.dart';
 import 'back_guard.dart';
@@ -37,10 +35,6 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Back gesture: close the search box, else return to Transactions, else
   /// (handled by BackGuard) press twice to exit.
   bool _onBack() {
-    if (context.read<LockController>().locked) {
-      SystemNavigator.pop(); // lock screen is showing: just leave the app
-      return true;
-    }
     if (_searchOpen.value) {
       _searchOpen.value = false;
       return true;

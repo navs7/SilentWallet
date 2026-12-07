@@ -51,6 +51,49 @@ void main() {
       );
     });
 
+    test('yearly returns to 29 February in the next leap year', () {
+      var d = DateTime(2028, 2, 29);
+      for (var i = 0; i < 4; i++) {
+        d = nextOccurrence(d, Frequency.yearly, anchorDay: 29);
+      }
+      expect(d, DateTime(2032, 2, 29));
+    });
+
+    test('saving a rule keeps its day and skips paused dates', () {
+      Recurring rule({bool active = true}) => Recurring(
+        id: 'r',
+        title: 'Rent',
+        type: TxType.expense,
+        amount: 100,
+        accountId: 'a',
+        frequency: Frequency.monthly,
+        nextDue: DateTime(2026, 2, 28),
+        anchorDay: 31,
+        active: active,
+      );
+      ({DateTime nextDue, int anchorDay}) save(
+        Recurring old, {
+        DateTime? start,
+        Frequency frequency = Frequency.monthly,
+      }) => scheduleOnSave(
+        old,
+        start: start ?? old.nextDue,
+        frequency: frequency,
+        active: true,
+        today: DateTime(2026, 6, 15),
+      );
+      // active rule, date untouched: nothing moves
+      expect(save(rule()), (nextDue: DateTime(2026, 2, 28), anchorDay: 31));
+      // switched back on: jumps to the first date not yet past
+      expect(save(rule(active: false)), (
+        nextDue: DateTime(2026, 6, 30),
+        anchorDay: 31,
+      ));
+      // a new date or frequency resets the day
+      expect(save(rule(), start: DateTime(2026, 3, 5)).anchorDay, 5);
+      expect(save(rule(), frequency: Frequency.yearly).anchorDay, 28);
+    });
+
     test('yearly handles 29 February', () {
       expect(
         nextOccurrence(DateTime(2028, 2, 29), Frequency.yearly),

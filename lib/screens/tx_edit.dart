@@ -452,6 +452,8 @@ class _TxEditScreenState extends State<TxEditScreen> {
         recurringId: ruleId ?? old?.recurringId,
       ),
     );
+    // a back-dated repeat has entries due already
+    if (ruleId != null) await repo.processRecurring();
     if (ruleId != null && mounted) {
       toast(
         context,
