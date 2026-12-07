@@ -8,6 +8,7 @@ import 'package:silentwallet/core/repo.dart';
 import 'package:silentwallet/screens/back_guard.dart';
 import 'package:silentwallet/screens/home.dart';
 import 'package:silentwallet/screens/tx_list.dart';
+import 'package:silentwallet/screens/widgets.dart';
 import 'package:silentwallet/services/lock.dart';
 import 'package:silentwallet/services/settings.dart';
 import 'package:silentwallet/theme.dart';
@@ -214,32 +215,34 @@ void main() {
     Text subtitleOf(WidgetTester t, String id) =>
         t.widget<ListTile>(row(id)).subtitle as Text;
 
-    testWidgets(
-      'entries of the same date are one block: no gaps, no dividers',
-      (t) async {
-        await _pumpHome(t, txs: txs);
-        final card = dayCard(d3);
-        expect(card, findsOneWidget);
-        for (final id in ['1', '2', '3']) {
-          expect(
-            find.descendant(of: card, matching: row(id)),
-            findsOneWidget,
-            reason: 'row $id in the day block',
-          );
-        }
-        expect(find.byType(Divider), findsNothing);
-        // rows touch each other (newest first: 1, 2, 3)
-        final r1 = t.getRect(row('1')),
-            r2 = t.getRect(row('2')),
-            r3 = t.getRect(row('3'));
-        expect(r2.top - r1.bottom, closeTo(0, 0.5));
-        expect(r3.top - r2.bottom, closeTo(0, 0.5));
-        // one soft rounded block, no outline
-        final w = t.widget<Card>(card);
-        expect(w.color, scheme(t).surfaceContainer);
-        expect((w.shape as RoundedRectangleBorder).side, BorderSide.none);
-      },
-    );
+    testWidgets('entries of the same date are one block, split by hairlines', (
+      t,
+    ) async {
+      await _pumpHome(t, txs: txs);
+      final card = dayCard(d3);
+      expect(card, findsOneWidget);
+      for (final id in ['1', '2', '3']) {
+        expect(
+          find.descendant(of: card, matching: row(id)),
+          findsOneWidget,
+          reason: 'row $id in the day block',
+        );
+      }
+      expect(
+        find.descendant(of: card, matching: find.byType(Divider)),
+        findsNWidgets(2),
+      );
+      // only a hairline between rows (newest first: 1, 2, 3)
+      final r1 = t.getRect(row('1')),
+          r2 = t.getRect(row('2')),
+          r3 = t.getRect(row('3'));
+      expect(r2.top - r1.bottom, closeTo(1, 0.5));
+      expect(r3.top - r2.bottom, closeTo(1, 0.5));
+      // one soft rounded block, no outline
+      final w = t.widget<Card>(card);
+      expect(w.color, isNull); // the theme's card colour
+      expect(w.shape, isNull);
+    });
 
     testWidgets(
       'different dates are clearly separate: header and a gap between blocks',
@@ -309,27 +312,52 @@ void main() {
       },
     );
 
-    testWidgets('amounts keep their red / green colour', (t) async {
+    testWidgets('only income is coloured, and marked with a plus', (t) async {
       await _pumpHome(t, txs: txs);
       final expense = t.widget<Text>(
-        find.descendant(of: row('1'), matching: find.textContaining('120')),
+        find.descendant(of: row('1'), matching: find.text('₹120')),
       );
       final income = t.widget<Text>(
-        find.descendant(of: row('3'), matching: find.textContaining('5,000')),
+        find.descendant(of: row('3'), matching: find.text('+₹5,000')),
       );
-      expect(expense.style!.color, Colors.red.shade400);
-      expect(income.style!.color, Colors.green.shade600);
+      expect(expense.style!.color, scheme(t).onSurface);
+      expect(income.style!.color, AppColors.fallback.income);
     });
 
-    testWidgets('the totals card is a soft tile too', (t) async {
+    testWidgets('the month card leads with what is left', (t) async {
       await _pumpHome(t, txs: txs);
-      final totals = t.widget<Card>(
-        find
-            .ancestor(of: find.text('Income'), matching: find.byType(Card))
-            .first,
+      final hero = find.byKey(const Key('month-hero'));
+      Finder inHero(String s) =>
+          find.descendant(of: hero, matching: find.text(s));
+      expect(inHero('Left this month'), findsOneWidget);
+      // 5,000 income less 120 + 250 + 99 spent
+      expect(inHero('₹4,531.00'), findsOneWidget);
+      expect(inHero('₹469'), findsOneWidget);
+      expect(inHero('₹5,000'), findsOneWidget);
+    });
+
+    testWidgets('without income the month card leads with spending', (t) async {
+      await _pumpHome(t, txs: [txs.first]);
+      expect(find.text('Spent this month'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+    });
+
+    testWidgets('overspending is said, not shown as a minus', (t) async {
+      await _pumpHome(
+        t,
+        txs: [
+          txs.first,
+          Tx(
+            id: 'i',
+            type: TxType.income,
+            amount: 2000,
+            accountId: 'a1',
+            date: d3,
+          ),
+        ],
       );
-      expect(totals.color, scheme(t).surfaceContainer);
-      expect((totals.shape as RoundedRectangleBorder).side, BorderSide.none);
+      expect(find.text('Over income this month'), findsOneWidget);
+      expect(find.text('₹100.00'), findsOneWidget);
     });
 
     testWidgets(
@@ -347,7 +375,7 @@ void main() {
     );
   });
 
-  group('Reports category table', () {
+  group('Reports category list', () {
     final now = DateTime.now();
     final txs = [
       sampleTx('1', now, note: 'Coffee', paise: 12000, categoryId: 'e0'),
@@ -375,23 +403,8 @@ void main() {
         find.descendant(of: row(id), matching: find.text(text));
     Text txt(WidgetTester t, Finder f) => t.widget<Text>(f);
 
-    testWidgets('has a header row, one row per category, and a total row', (
-      t,
-    ) async {
+    testWidgets('has the total on top and one row per category', (t) async {
       await openReports(t);
-      final head = find.byKey(const Key('cat-header'));
-      expect(
-        find.descendant(of: head, matching: find.text('Category')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: head, matching: find.text('Amount')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: head, matching: find.text('Share')),
-        findsOneWidget,
-      );
       expect(inRow('e2', 'Shopping'), findsOneWidget);
       expect(inRow('e2', '₹1,234.56'), findsOneWidget);
       expect(inRow('e2', '86%'), findsOneWidget);
@@ -401,7 +414,7 @@ void main() {
       expect(inRow('e1', '6%'), findsOneWidget);
       final total = find.byKey(const Key('cat-total'));
       expect(
-        find.descendant(of: total, matching: find.text('Total')),
+        find.descendant(of: total, matching: find.text('Total spent')),
         findsOneWidget,
       );
       expect(
@@ -409,24 +422,27 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: total, matching: find.text('100%')),
-        findsOneWidget,
+        t.widget<Text>(find.byKey(const Key('report-summary'))).data,
+        'Income ₹0 · Saved -₹1,434.56',
       );
     });
 
-    testWidgets('biggest first, total last', (t) async {
+    testWidgets('biggest first, total above', (t) async {
       await openReports(t);
       double y(String id) => t.getTopLeft(row(id)).dy;
       expect(y('e2'), lessThan(y('e0')));
       expect(y('e0'), lessThan(y('e1')));
       expect(
-        y('e1'),
-        lessThan(t.getTopLeft(find.byKey(const Key('cat-total'))).dy),
+        t.getTopLeft(find.byKey(const Key('cat-total'))).dy,
+        lessThan(y('e2')),
       );
     });
 
-    testWidgets('the columns line up exactly from row to row', (t) async {
+    testWidgets('names, amounts and shares line up from row to row', (t) async {
       await openReports(t);
+      Set<double> edge(Map<String, String> of, double Function(Rect) side) => {
+        for (final e in of.entries) side(t.getRect(inRow(e.key, e.value))),
+      };
       final names = {
         'e2': 'Shopping',
         'e0': 'Food & Dining',
@@ -434,96 +450,26 @@ void main() {
       };
       final amounts = {'e2': '₹1,234.56', 'e0': '₹120.00', 'e1': '₹80.00'};
       final shares = {'e2': '86%', 'e0': '8%', 'e1': '6%'};
-      final nameLeft = {
-        for (final e in names.entries) t.getRect(inRow(e.key, e.value)).left,
-      };
-      final amountRight = {
-        for (final e in amounts.entries) t.getRect(inRow(e.key, e.value)).right,
-      };
-      final shareRight = {
-        for (final e in shares.entries) t.getRect(inRow(e.key, e.value)).right,
-      };
-      expect(nameLeft.length, 1, reason: 'category names start at the same x');
-      expect(amountRight.length, 1, reason: 'amounts end at the same x');
-      expect(shareRight.length, 1, reason: 'shares end at the same x');
-      // header and total use the same columns
-      final head = find.byKey(const Key('cat-header'));
-      final total = find.byKey(const Key('cat-total'));
+      expect(edge(names, (r) => r.left), hasLength(1));
+      expect(edge(amounts, (r) => r.right), hasLength(1));
+      expect(edge(shares, (r) => r.right), hasLength(1));
+      final amount = txt(t, inRow('e0', '₹120.00'));
       expect(
-        t
-            .getRect(find.descendant(of: head, matching: find.text('Amount')))
-            .right,
-        amountRight.single,
+        amount.style!.fontFeatures,
+        contains(const FontFeature.tabularFigures()),
       );
-      expect(
-        t
-            .getRect(find.descendant(of: head, matching: find.text('Share')))
-            .right,
-        shareRight.single,
-      );
-      expect(
-        t
-            .getRect(
-              find.descendant(of: total, matching: find.text('₹1,434.56')),
-            )
-            .right,
-        amountRight.single,
-      );
-      expect(
-        t
-            .getRect(find.descendant(of: total, matching: find.text('100%')))
-            .right,
-        shareRight.single,
-      );
-      expect(
-        t
-            .getRect(find.descendant(of: head, matching: find.text('Category')))
-            .left,
-        nameLeft.single,
-      );
+      expect(amount.style!.fontSize, greaterThanOrEqualTo(16));
     });
 
-    testWidgets(
-      'numbers are right-aligned, tabular and large; the header is small and muted',
-      (t) async {
-        await openReports(t);
-        final amount = txt(t, inRow('e0', '₹120.00'));
-        expect(amount.textAlign, TextAlign.right);
-        expect(
-          amount.style!.fontFeatures,
-          contains(const FontFeature.tabularFigures()),
-        );
-        expect(amount.style!.fontSize, greaterThanOrEqualTo(16));
-        expect(amount.style!.fontWeight, FontWeight.w600);
-        final share = txt(t, inRow('e0', '8%'));
-        expect(share.textAlign, TextAlign.right);
-        expect(
-          share.style!.fontFeatures,
-          contains(const FontFeature.tabularFigures()),
-        );
-        expect(
-          txt(t, inRow('e0', 'Food & Dining')).style!.fontSize,
-          greaterThanOrEqualTo(16),
-        );
-        final head = find.byKey(const Key('cat-header'));
-        final h = txt(
-          t,
-          find.descendant(of: head, matching: find.text('Amount')),
-        );
-        expect(h.style!.fontSize, lessThan(14));
-        expect(h.style!.color, isNotNull); // muted colour
-        expect(
-          txt(
-            t,
-            find.descendant(
-              of: find.byKey(const Key('cat-total')),
-              matching: find.text('Total'),
-            ),
-          ).style!.fontWeight,
-          FontWeight.w700,
-        );
-      },
-    );
+    testWidgets('the period pill switches to the whole year', (t) async {
+      await openReports(t);
+      await t.tap(find.byKey(const Key('period-pill')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Year'));
+      await t.pumpAndSettle();
+      expect(find.text('${DateTime.now().year}'), findsOneWidget);
+      expect(row('e2'), findsOneWidget);
+    });
 
     testWidgets(
       'a long category name is cut with an ellipsis, not pushed into the numbers',
@@ -537,16 +483,16 @@ void main() {
     );
   });
 
-  group('the Manage tab', () {
+  group('the Accounts tab', () {
     Finder navItem(String label) => find.descendant(
       of: find.byType(NavigationBar),
       matching: find.text(label),
     );
 
-    testWidgets('the bottom bar says Manage, no longer Accounts', (t) async {
+    testWidgets('the bottom bar says Accounts', (t) async {
       await _pumpHome(t);
-      expect(navItem('Manage'), findsOneWidget);
-      expect(navItem('Accounts'), findsNothing);
+      expect(navItem('Accounts'), findsOneWidget);
+      expect(navItem('Manage'), findsNothing);
       expect(navItem('Transactions'), findsOneWidget);
       expect(navItem('Reports'), findsOneWidget);
       expect(navItem('More'), findsOneWidget);
@@ -554,11 +500,13 @@ void main() {
 
     testWidgets('it opens the accounts and categories page', (t) async {
       await _pumpHome(t);
-      await t.tap(navItem('Manage'));
+      await t.tap(navItem('Accounts'));
       await t.pumpAndSettle();
       expect(find.text('Total balance'), findsOneWidget);
-      expect(find.byKey(const Key('edit-accounts')), findsOneWidget);
-      expect(find.byKey(const Key('edit-categories')), findsOneWidget);
+      expect(find.byKey(const Key('add-account')), findsOneWidget);
+      expect(find.byKey(const Key('edit-categories-expense')), findsOneWidget);
+      // no floating Add button competing with the page's own
+      expect(find.byType(FloatingActionButton), findsNothing);
     });
   });
 
@@ -622,27 +570,15 @@ void main() {
       );
     });
 
-    testWidgets(
-      'list category icons are small (smaller than the Add-page tags)',
-      (t) async {
-        await _pumpHome(t, txs: txs);
-        final row = find.byType(TxTile);
-        expect(row, findsOneWidget);
-        final icon = t.widget<Icon>(
-          find.descendant(of: row, matching: find.byType(Icon)).first,
-        );
-        expect(icon.size, kListIconSize);
-        expect(kListIconSize, lessThan(kCategoryIconSize));
-        expect(
-          t
-              .widget<CircleAvatar>(
-                find.descendant(of: row, matching: find.byType(CircleAvatar)),
-              )
-              .radius,
-          13,
-        );
-      },
-    );
+    testWidgets('list rows lead with a tinted category icon', (t) async {
+      await _pumpHome(t, txs: txs);
+      final row = find.byType(TxTile);
+      expect(row, findsOneWidget);
+      expect(
+        find.descendant(of: row, matching: find.byType(IconBox)),
+        findsOneWidget,
+      );
+    });
   });
 
   group('search filters', () {
@@ -964,7 +900,7 @@ void main() {
       await t.tap(
         find.descendant(
           of: find.byType(NavigationBar),
-          matching: find.text('Manage'),
+          matching: find.text('Accounts'),
         ),
       );
       await t.pumpAndSettle();

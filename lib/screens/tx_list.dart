@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/models.dart';
@@ -8,6 +9,7 @@ import '../theme.dart';
 import '../util.dart';
 import 'search_filter_sheet.dart';
 import 'tx_edit.dart';
+import 'widgets.dart';
 
 class TxListScreen extends StatefulWidget {
   /// Shared with the home screen so the back gesture can close the search box.
@@ -130,10 +132,11 @@ class _TxListScreenState extends State<TxListScreen> {
                             onPressed: () => _shift(-1),
                             icon: const Icon(Icons.chevron_left),
                           ),
-                          Expanded(
+                          Flexible(
                             child: Text(
                               range.label,
-                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                           ),
@@ -141,6 +144,7 @@ class _TxListScreenState extends State<TxListScreen> {
                             onPressed: () => _shift(1),
                             icon: const Icon(Icons.chevron_right),
                           ),
+                          const Spacer(),
                           IconButton(
                             tooltip: 'Search',
                             onPressed: () => widget.searchOpen.value = true,
@@ -157,15 +161,17 @@ class _TxListScreenState extends State<TxListScreen> {
                   onChanged: (f) => setState(() => _filters = f),
                 ),
               ),
-            if (!_searching || hasQuery) ...[
+            if (!_searching)
+              SliverToBoxAdapter(
+                child: _MonthHero(
+                  month: _month,
+                  income: income,
+                  expense: expense,
+                ),
+              ),
+            if (hasQuery) ...[
               SliverToBoxAdapter(
                 child: Card(
-                  margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
-                  elevation: 0,
-                  color: Theme.of(context).colorScheme.surfaceContainer,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
@@ -173,8 +179,12 @@ class _TxListScreenState extends State<TxListScreen> {
                     ),
                     child: Row(
                       children: [
-                        _Stat('Income', income, Colors.green.shade600),
-                        _Stat('Expense', expense, Colors.red.shade400),
+                        _Stat('Income', income, AppColors.of(context).income),
+                        _Stat(
+                          'Expense',
+                          expense,
+                          Theme.of(context).colorScheme.onSurface,
+                        ),
                         _Stat(
                           'Net',
                           income - expense,
@@ -205,7 +215,7 @@ class _TxListScreenState extends State<TxListScreen> {
                         ? (_search.trim().isEmpty
                               ? 'No transactions match these filters.'
                               : 'No transactions match "${_search.trim()}".')
-                        : 'No transactions this month.\nTap Add to record one.',
+                        : 'No transactions this month.\nTap + to record one.',
                     textAlign: TextAlign.center,
                   ),
                 ),
@@ -225,6 +235,12 @@ class _TxListScreenState extends State<TxListScreen> {
                       fontWeight: FontWeight.w600,
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     );
+                // search results span years, so they keep the year
+                final near = dayLabel(d);
+                final label =
+                    _searching || near == 'Today' || near == 'Yesterday'
+                    ? near
+                    : DateFormat('EEE, d MMM').format(d);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -233,9 +249,10 @@ class _TxListScreenState extends State<TxListScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                       child: Row(
                         children: [
-                          Expanded(child: Text(dayLabel(d), style: headStyle)),
+                          Expanded(child: Text(label, style: headStyle)),
                           Text(
-                            money(net),
+                            // spending is the norm; only a gain is marked
+                            '${net > 0 ? '+' : ''}${money(net.abs(), compact: true)}',
                             style: headStyle?.copyWith(
                               fontFeatures: kTabularFigures,
                             ),
@@ -245,15 +262,15 @@ class _TxListScreenState extends State<TxListScreen> {
                     ),
                     Card(
                       key: Key('day-card-${d.year}-${d.month}-${d.day}'),
-                      elevation: 0,
-                      color: Theme.of(context).colorScheme.surfaceContainer,
                       margin: const EdgeInsets.symmetric(horizontal: 10),
                       clipBehavior: Clip.antiAlias,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
                       child: Column(
-                        children: [for (final t in list) TxTile(tx: t)],
+                        children: [
+                          for (final (n, t) in list.indexed) ...[
+                            if (n > 0) const Divider(height: 1),
+                            TxTile(tx: t),
+                          ],
+                        ],
                       ),
                     ),
                   ],
@@ -264,6 +281,57 @@ class _TxListScreenState extends State<TxListScreen> {
           ],
         );
       },
+    );
+  }
+}
+
+/// What is left of the month's income. With no income it leads with spending.
+class _MonthHero extends StatelessWidget {
+  final DateTime month;
+  final int income, expense;
+  const _MonthHero({
+    required this.month,
+    required this.income,
+    required this.expense,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final when = month == DateTime(now.year, now.month)
+        ? 'this month'
+        : 'in ${DateFormat('MMMM').format(month)}';
+    final left = income - expense;
+    final label = income == 0
+        ? 'Spent $when'
+        : (left < 0 ? 'Over income $when' : 'Left $when');
+    return HeroCard(
+      key: const Key('month-hero'),
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 13, color: Colors.white70),
+        ),
+        BigMoney(income == 0 ? expense : left.abs(), color: Colors.white),
+        if (income > 0) ...[
+          const SizedBox(height: 8),
+          LinearProgressIndicator(
+            value: (expense / income).clamp(0.0, 1.0),
+            minHeight: 6,
+            borderRadius: BorderRadius.circular(9),
+            color: AppColors.of(context).accent,
+            backgroundColor: Colors.white24,
+          ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              HeroStat('Spent', money(expense, compact: true)),
+              HeroStat('Income', money(income, compact: true), end: true),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }
@@ -305,16 +373,13 @@ class TxTile extends StatelessWidget {
     final cat = repo.category(tx.categoryId);
     final acc = repo.account(tx.accountId)?.name ?? '?';
     final isTransfer = tx.type == TxType.transfer;
+    // only income is coloured, so it stands out among the spending
     final color = switch (tx.type) {
-      TxType.income => Colors.green.shade600,
-      TxType.expense => Colors.red.shade400,
+      TxType.income => AppColors.of(context).income,
+      TxType.expense => cs.onSurface,
       TxType.transfer => cs.primary,
     };
-    final sign = switch (tx.type) {
-      TxType.income => '+',
-      TxType.expense => '-',
-      TxType.transfer => '',
-    };
+    final sign = tx.type == TxType.income ? '+' : '';
     final note = tx.note.trim();
     final kind = isTransfer ? 'Transfer' : (cat?.name ?? 'Uncategorized');
     final route = '$acc → ${repo.account(tx.toAccountId)?.name ?? '?'}';
@@ -326,16 +391,9 @@ class TxTile extends StatelessWidget {
         : (note.isNotEmpty ? '$kind • $acc' : acc);
     return ListTile(
       key: Key('tx-row-${tx.id}'),
-      leading: CircleAvatar(
-        radius: 13,
-        backgroundColor: isTransfer
-            ? cs.primaryContainer
-            : Color(cat?.color ?? 0xFF90A4AE),
-        child: Icon(
-          isTransfer ? Icons.swap_horiz : (cat?.iconData ?? Icons.category),
-          size: kListIconSize,
-          color: isTransfer ? cs.onPrimaryContainer : Colors.white,
-        ),
+      leading: IconBox(
+        isTransfer ? Icons.swap_horiz : (cat?.iconData ?? Icons.category),
+        isTransfer ? cs.primary : Color(cat?.color ?? 0xFF90A4AE),
       ),
       title: Text(
         title,
@@ -375,7 +433,7 @@ class TxTile extends StatelessWidget {
               child: Icon(Icons.repeat, size: 18),
             ),
           Text(
-            '$sign${money(tx.amount)}',
+            '$sign${money(tx.amount, compact: true)}',
             style: TextStyle(
               color: color,
               fontSize: 17,

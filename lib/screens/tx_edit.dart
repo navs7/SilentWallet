@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart' hide TextDirection;
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../core/calc.dart';
@@ -14,12 +14,13 @@ import '../services/lock.dart';
 import '../theme.dart';
 import '../util.dart';
 import 'amount_pad.dart';
+import 'widgets.dart';
 
 /// Add / edit transaction. The amount is typed on an in-app calculator keypad;
 /// its Done key moves on to the note with the phone keyboard open, and the page
-/// scrolls so the note, date, receipt and Save stay above that keyboard. With no
-/// keyboard showing the page is a fixed layout and the category tags resize to
-/// fit whatever height is left.
+/// scrolls if needed so the note and Save stay above that keyboard. With no
+/// keyboard showing the page is a fixed layout; the category grid scrolls only
+/// if it is taller than the space left.
 class TxEditScreen extends StatefulWidget {
   final Tx? existing;
 
@@ -44,6 +45,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
   final _noteFocus = FocusNode();
   final _commentCtl = TextEditingController();
   final _commentFocus = FocusNode();
+  bool _commentOpen = false; // the comment box is shown on request
   List<NoteEntry> _history = []; // notes used before, for suggestions
   String? _categoryId;
   String? _accountId;
@@ -79,6 +81,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
     }
     _noteCtl.text = t?.note ?? '';
     _commentCtl.text = t?.comment ?? '';
+    _commentOpen = _commentCtl.text.isNotEmpty;
     _categoryId = t?.categoryId;
     // New transactions start on the account marked as default.
     _accountId = t?.accountId ?? defaultAccountId(repo.accounts);
@@ -117,9 +120,10 @@ class _TxEditScreenState extends State<TxEditScreen> {
 
   void _onNoteFocus() {
     if (!mounted) return;
-    if (_noteFocus.hasFocus || _commentFocus.hasFocus) {
-      setState(() => _padOpen = false);
-    }
+    // rebuilds on blur too: the suggestion row follows the note's focus
+    setState(() {
+      if (_noteFocus.hasFocus || _commentFocus.hasFocus) _padOpen = false;
+    });
   }
 
   // ---------- amount ----------
@@ -178,7 +182,20 @@ class _TxEditScreenState extends State<TxEditScreen> {
     });
   }
 
+  void _openPad() {
+    setState(() => _padOpen = true);
+    _amountFocus.requestFocus();
+  }
+
   // ---------- note / date / receipt ----------
+  void _openComment() {
+    setState(() => _commentOpen = true);
+    // the box may not exist until the next frame
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _commentFocus.requestFocus();
+    });
+  }
+
   Future<void> _pickDate() async {
     final d = await showDatePicker(
       context: context,
@@ -393,7 +410,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
     final amt = _amountPaise;
     if (amt == null) return toast(context, 'Enter an amount.');
     if (_accountId == null) {
-      return toast(context, 'Create an account first (Manage tab).');
+      return toast(context, 'Create an account first (Accounts tab).');
     }
     if (_type == TxType.transfer && _toAccountId == null) {
       return toast(context, 'Choose the destination account.');
@@ -499,10 +516,10 @@ class _TxEditScreenState extends State<TxEditScreen> {
   }
 
   // ---------- UI ----------
-  /// The category area: stretches to fill the page normally, but takes just the
-  /// natural height of its tags while the phone keyboard is open (no empty gap).
+  /// The category area: stretches to fill the page normally, but takes just its
+  /// natural height while the phone keyboard is open (no empty gap).
   Widget _catsSlot(bool compact, Widget child) =>
-      compact ? child : Expanded(child: child);
+      compact ? child : Expanded(child: SingleChildScrollView(child: child));
 
   Widget _accountDropdown(
     List<Account> accounts,
@@ -532,95 +549,222 @@ class _TxEditScreenState extends State<TxEditScreen> {
     );
   }
 
-  /// Note box with suggestions from earlier notes (shown above the field).
-  Widget _noteField(List<Category> cats) {
+  /// The pill used for the account and the date.
+  Widget _pill(IconData icon, String label, {bool menu = false}) {
     final cs = Theme.of(context).colorScheme;
-    return RawAutocomplete<NoteEntry>(
-      textEditingController: _noteCtl,
-      focusNode: _noteFocus,
-      optionsViewOpenDirection: OptionsViewOpenDirection.up,
-      displayStringForOption: (e) => e.note,
-      optionsBuilder: (v) => rankNotes(_history, v.text, limit: 30),
-      onSelected: (e) {
-        // Re-use the category this note had last time, if none is chosen yet.
-        if (_categoryId == null &&
-            _type != TxType.transfer &&
-            e.categoryId != null &&
-            cats.any((c) => c.id == e.categoryId)) {
-          setState(() => _categoryId = e.categoryId);
-        }
-      },
-      fieldViewBuilder: (context, ctl, focus, onSubmit) => SizedBox(
-        height: 42,
-        child: TextField(
-          key: const Key('note-field'),
-          controller: ctl,
-          focusNode: focus,
-          maxLines: 1,
-          keyboardType: TextInputType.text, // normal keyboard for notes
-          textInputAction: TextInputAction.next,
-          textCapitalization: TextCapitalization.sentences,
-          style: const TextStyle(fontSize: 15),
-          onSubmitted: (_) => _commentFocus.requestFocus(),
-          onTapOutside: (_) => focus.unfocus(),
-          decoration: const InputDecoration(
-            hintText: 'Add a note',
-            prefixIcon: Icon(Icons.notes, size: 18),
-            prefixIconConstraints: BoxConstraints(minWidth: 34, minHeight: 34),
-            border: OutlineInputBorder(),
-            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          ),
-        ),
+    return Container(
+      height: 32,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainer,
+        border: Border.all(color: cs.outlineVariant),
+        borderRadius: BorderRadius.circular(99),
       ),
-      optionsViewBuilder: (context, onSelected, options) => Align(
-        alignment: Alignment.bottomLeft,
-        child: Material(
-          elevation: 4,
-          color: cs.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(10),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: 4.5 * 44.0, // fixed area; scroll for more
-              maxWidth: MediaQuery.sizeOf(context).width - 24,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: cs.primary),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
-            child: ListView.builder(
-              key: const Key('note-suggestions'),
-              padding: EdgeInsets.zero,
-              shrinkWrap: true,
-              itemExtent: 44,
-              itemCount: options.length,
-              itemBuilder: (context, i) {
-                final e = options.elementAt(i);
-                return InkWell(
-                  onTap: () => onSelected(e),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.history,
-                          size: 16,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            e.note,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
+          ),
+          if (menu) const Icon(Icons.expand_more, size: 16),
+        ],
+      ),
+    );
+  }
+
+  /// The amount, centred. It is typed on the in-app keypad.
+  Widget _amount() {
+    final cs = Theme.of(context).colorScheme;
+    final big = TextStyle(
+      fontSize: 38,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -1,
+      fontFeatures: kTabularFigures,
+      color: _type == TxType.income
+          ? AppColors.of(context).income
+          : cs.onSurface,
+    );
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _openPad,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                '₹',
+                style: TextStyle(fontSize: 24, color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: IntrinsicWidth(
+                  child: TextField(
+                    key: const Key('amount-field'),
+                    controller: _amountCtl,
+                    focusNode: _amountFocus,
+                    autofocus: widget.existing == null && widget.copyOf == null,
+                    readOnly: true,
+                    showCursor: true,
+                    enableInteractiveSelection: false,
+                    keyboardType:
+                        TextInputType.none, // the in-app keypad is used
+                    textInputAction: TextInputAction.done,
+                    style: big,
+                    decoration: InputDecoration(
+                      hintText: '0',
+                      hintStyle: big.copyWith(color: cs.onSurfaceVariant),
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 2),
                     ),
                   ),
-                );
-              },
-            ),
+                ),
+              ),
+            ],
           ),
+          // live result while a calculation is typed
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _amountCtl,
+            builder: (context, v, _) {
+              final e = AmountEntry(v.text);
+              final r = e.hasOperator ? e.value : null;
+              if (r == null) return const SizedBox.shrink();
+              return Text(
+                key: const Key('amount-result'),
+                '= ₹ ${formatAmount(r)}',
+                style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _noteField() => SizedBox(
+    height: 44,
+    child: TextField(
+      key: const Key('note-field'),
+      controller: _noteCtl,
+      focusNode: _noteFocus,
+      maxLines: 1,
+      keyboardType: TextInputType.text, // normal keyboard for notes
+      textInputAction: TextInputAction.next,
+      textCapitalization: TextCapitalization.sentences,
+      style: const TextStyle(fontSize: 15),
+      onSubmitted: (_) => _openComment(),
+      onTapOutside: (_) => _noteFocus.unfocus(),
+      decoration: _boxed('Add a note', Icons.notes),
+    ),
+  );
+
+  InputDecoration _boxed(String hint, IconData icon) {
+    final cs = Theme.of(context).colorScheme;
+    OutlineInputBorder line(Color c) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(color: c, width: 1.5),
+    );
+    return InputDecoration(
+      hintText: hint,
+      filled: true,
+      fillColor: cs.surfaceContainer,
+      prefixIcon: Icon(icon, size: 18, color: cs.primary),
+      prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 34),
+      enabledBorder: line(cs.outlineVariant),
+      focusedBorder: line(cs.primary),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+    );
+  }
+
+  /// One row of earlier notes under the note box.
+  Widget _suggestions(List<Category> cats) {
+    return SizedBox(
+      height: 38,
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _noteCtl,
+        builder: (context, v, _) {
+          final list = rankNotes(_history, v.text, limit: 30);
+          return ListView.separated(
+            key: const Key('note-suggestions'),
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(top: 6),
+            itemCount: list.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 6),
+            itemBuilder: (context, i) {
+              final e = list[i];
+              return ActionChip(
+                shape: const StadiumBorder(),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                avatar: const Icon(Icons.history, size: 16),
+                label: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: Text(
+                    e.note,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                onPressed: () => _useNote(e, cats),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  void _useNote(NoteEntry e, List<Category> cats) {
+    _noteCtl.value = TextEditingValue(
+      text: e.note,
+      selection: TextSelection.collapsed(offset: e.note.length),
+    );
+    // Re-use the category this note had last time, if none is chosen yet.
+    if (_categoryId == null &&
+        _type != TxType.transfer &&
+        e.categoryId != null &&
+        cats.any((c) => c.id == e.categoryId)) {
+      setState(() => _categoryId = e.categoryId);
+    }
+  }
+
+  /// A square button beside Save; tinted when it holds something.
+  Widget _action({
+    Key? key,
+    required String tooltip,
+    required IconData icon,
+    required bool on,
+    required VoidCallback onPressed,
+  }) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Tooltip(
+        message: tooltip,
+        child: OutlinedButton(
+          key: key,
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(46, 46),
+            maximumSize: const Size(46, 46),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.standard,
+            side: BorderSide(color: cs.outlineVariant),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            backgroundColor: on ? cs.primaryContainer : null,
+          ),
+          child: Icon(icon, size: 20),
         ),
       ),
     );
@@ -647,64 +791,99 @@ class _TxEditScreenState extends State<TxEditScreen> {
     final isTransfer = _type == TxType.transfer;
     // Repeat is offered for new income / expense entries only.
     final canRepeat = !isTransfer && widget.existing == null;
-    final amountColor = switch (_type) {
-      TxType.expense => Colors.red.shade400,
-      TxType.income => Colors.green.shade600,
-      TxType.transfer => cs.primary,
-    };
     final dateLabel = dayOf(_date) == dayOf(DateTime.now())
         ? 'Today'
         : DateFormat('d MMM yy').format(_date);
 
     final showPad = _padOpen;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.existing != null
-              ? 'Edit transaction'
-              : (widget.copyOf != null
-                    ? 'Copy transaction'
-                    : 'Add transaction'),
-        ),
-        actions: [
-          if (widget.existing != null) ...[
-            IconButton(
-              key: const Key('copy-button'),
-              tooltip: 'Copy transaction',
-              onPressed: _copy,
-              icon: const Icon(Icons.content_copy_outlined),
-            ),
-            IconButton(
-              key: const Key('delete-button'),
-              tooltip: 'Delete',
-              onPressed: _delete,
-              icon: const Icon(Icons.delete_outline),
-            ),
-          ],
-        ],
+    final isNew = widget.existing == null && widget.copyOf == null;
+    final accountName = repo.account(_accountId)?.name ?? 'Account';
+    final datePill = InkWell(
+      customBorder: const StadiumBorder(),
+      onTap: _pickDate,
+      child: _pill(Icons.event, dateLabel),
+    );
+    final typeSwitch = SegmentedButton<TxType>(
+      showSelectedIcon: false,
+      style: SegmentedButton.styleFrom(
+        backgroundColor: cs.outlineVariant,
+        selectedBackgroundColor: cs.primary,
+        selectedForegroundColor: cs.onPrimary,
+        side: BorderSide.none,
       ),
+      segments: const [
+        ButtonSegment(value: TxType.expense, label: Text('Expense')),
+        ButtonSegment(value: TxType.income, label: Text('Income')),
+        ButtonSegment(value: TxType.transfer, label: Text('Transfer')),
+      ],
+      selected: {_type},
+      onSelectionChanged: (s) => setState(() {
+        _type = s.first;
+        _categoryId = null;
+        if (_type == TxType.transfer) {
+          _repeat = null;
+          _repeatEnd = null;
+        }
+      }),
+    );
+    return Scaffold(
+      // A new entry has just a close button beside the type switch; editing and
+      // copying keep a title bar, which says which one it is.
+      appBar: isNew
+          ? null
+          : AppBar(
+              title: Text(
+                widget.existing != null
+                    ? 'Edit transaction'
+                    : 'Copy transaction',
+              ),
+              actions: [
+                if (widget.existing != null) ...[
+                  IconButton(
+                    key: const Key('copy-button'),
+                    tooltip: 'Copy transaction',
+                    onPressed: _copy,
+                    icon: const Icon(Icons.content_copy_outlined),
+                  ),
+                  IconButton(
+                    key: const Key('delete-button'),
+                    tooltip: 'Delete',
+                    onPressed: _delete,
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                ],
+              ],
+            ),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, box) {
             // No phone keyboard: a fixed layout that does not scroll. With the
-            // phone keyboard open (note / phone-keyboard amount) the same
-            // layout becomes scrollable.
+            // phone keyboard open (note / comment) the same layout becomes
+            // scrollable.
             final view = View.of(context);
             final keyboard = view.viewInsets.bottom / view.devicePixelRatio;
             final navBar = view.padding.bottom / view.devicePixelRatio;
             final fullH =
                 box.maxHeight + (keyboard > 0 ? keyboard - navBar : 0);
             // While the phone keyboard is open the page uses the content's natural
-            // height: the category area shrinks to its tags instead of stretching,
-            // so there is no empty gap above the note.
+            // height: the category area shrinks to its tiles instead of
+            // stretching, so there is no empty gap above the note.
             final compact = keyboard > 0;
             final padRows = _calc ? 5 : 4;
-            // Everything above the keypad is ~190px; keep >=130px for tags.
-            final rowH = ((fullH - 190 - 130 - 44) / padRows).clamp(38.0, 50.0);
+            // The keys give up height so the whole grid stays visible: ~140px
+            // sits above the grid and ~40px frames the keys.
+            final gridRows = isTransfer
+                ? 0
+                : (cats.length / kTilesPerRow).ceil();
+            final gridH = gridRows * (iconTileHeight(context) + 2);
+            final rowH = ((fullH - 140 - gridH - 40) / padRows).clamp(
+              38.0,
+              50.0,
+            );
             final padH = showPad ? AmountPad.heightFor(rowH, _calc) : 0.0;
             if (keyboard > 0 &&
                 (_noteFocus.hasFocus || _commentFocus.hasFocus)) {
-              // Scroll up so note, date, receipt and Save sit above the keyboard.
+              // Scroll up so the note and Save sit above the keyboard.
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (_scroll.hasClients) {
                   _scroll.jumpTo(_scroll.position.maxScrollExtent);
@@ -722,125 +901,29 @@ class _TxEditScreenState extends State<TxEditScreen> {
                   SizedBox(
                     height: compact ? null : fullH - padH,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
                       child: Column(
                         mainAxisSize: compact
                             ? MainAxisSize.min
                             : MainAxisSize.max,
                         children: [
-                          SizedBox(
-                            width: double.infinity,
-                            child: SegmentedButton<TxType>(
-                              showSelectedIcon: false,
-                              segments: const [
-                                ButtonSegment(
-                                  value: TxType.expense,
-                                  label: Text('Expense'),
+                          Row(
+                            children: [
+                              if (isNew)
+                                IconButton(
+                                  tooltip: 'Close',
+                                  onPressed: () => Navigator.maybePop(context),
+                                  icon: const Icon(Icons.close),
                                 ),
-                                ButtonSegment(
-                                  value: TxType.income,
-                                  label: Text('Income'),
-                                ),
-                                ButtonSegment(
-                                  value: TxType.transfer,
-                                  label: Text('Transfer'),
-                                ),
-                              ],
-                              selected: {_type},
-                              onSelectionChanged: (s) => setState(() {
-                                _type = s.first;
-                                _categoryId = null;
-                                if (_type == TxType.transfer) {
-                                  _repeat = null;
-                                  _repeatEnd = null;
-                                }
-                              }),
-                            ),
+                              Expanded(child: typeSwitch),
+                            ],
                           ),
-                          const SizedBox(height: 6),
-                          // Amount (typed on the in-app keypad)
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            decoration: BoxDecoration(
-                              color: cs.surfaceContainerLow,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                TextField(
-                                  key: const Key('amount-field'),
-                                  controller: _amountCtl,
-                                  focusNode: _amountFocus,
-                                  autofocus:
-                                      widget.existing == null &&
-                                      widget.copyOf == null,
-                                  readOnly: true,
-                                  showCursor: true,
-                                  enableInteractiveSelection: false,
-                                  keyboardType: TextInputType
-                                      .none, // the in-app keypad is used
-                                  textInputAction: TextInputAction.done,
-                                  textAlign: TextAlign.right,
-                                  style: TextStyle(
-                                    fontSize: 32,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: -0.5,
-                                    fontFeatures: kTabularFigures,
-                                    color: amountColor,
-                                  ),
-                                  decoration: InputDecoration(
-                                    prefixText: '₹ ',
-                                    prefixStyle: TextStyle(
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.w600,
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                    hintText: '0',
-                                    hintStyle: TextStyle(
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.w600,
-                                      color: cs.onSurfaceVariant,
-                                    ),
-                                    border: InputBorder.none,
-                                    isDense: true,
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      vertical: 10,
-                                    ),
-                                  ),
-                                ),
-                                // live result while a calculation is typed
-                                ValueListenableBuilder<TextEditingValue>(
-                                  valueListenable: _amountCtl,
-                                  builder: (context, v, _) {
-                                    final e = AmountEntry(v.text);
-                                    final r = e.hasOperator ? e.value : null;
-                                    if (r == null) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return Padding(
-                                      padding: const EdgeInsets.only(bottom: 6),
-                                      child: Align(
-                                        alignment: Alignment.centerRight,
-                                        child: Text(
-                                          key: const Key('amount-result'),
-                                          '= ₹ ${formatAmount(r)}',
-                                          style: TextStyle(
-                                            fontSize: 14,
-                                            color: cs.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          // Accounts
-                          if (isTransfer)
+                          const SizedBox(height: 4),
+                          _amount(),
+                          const SizedBox(height: 4),
+                          // Account and date
+                          if (isTransfer) ...[
+                            const SizedBox(height: 4),
                             Row(
                               children: [
                                 Expanded(
@@ -872,133 +955,150 @@ class _TxEditScreenState extends State<TxEditScreen> {
                                   ),
                                 ),
                               ],
-                            )
-                          else
-                            _accountDropdown(
-                              accounts,
-                              'Account',
-                              _accountId,
-                              (v) => setState(() => _accountId = v),
                             ),
-                          const SizedBox(height: 16),
-                          // Categories fill whatever space is left; tags shrink to fit.
+                            const SizedBox(height: 8),
+                            datePill,
+                          ] else
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Flexible(
+                                  child: PopupMenuButton<String>(
+                                    key: const Key('account-chip'),
+                                    tooltip: 'Account',
+                                    initialValue: _accountId,
+                                    onSelected: (v) =>
+                                        setState(() => _accountId = v),
+                                    itemBuilder: (_) => [
+                                      for (final a in accounts)
+                                        PopupMenuItem(
+                                          value: a.id,
+                                          child: Text(a.name),
+                                        ),
+                                    ],
+                                    child: _pill(
+                                      Icons.account_balance_wallet,
+                                      accountName,
+                                      menu: true,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                datePill,
+                              ],
+                            ),
+                          const SizedBox(height: 6),
+                          // Categories fill whatever space is left. Choosing one
+                          // while typing the note keeps the keyboard open.
                           _catsSlot(
                             compact,
-                            isTransfer
-                                ? Center(
-                                    child: Text(
-                                      'Moves money between your accounts',
-                                      style: TextStyle(
-                                        color: cs.onSurfaceVariant,
+                            TextFieldTapRegion(
+                              child: isTransfer
+                                  ? Padding(
+                                      padding: const EdgeInsets.all(16),
+                                      child: Text(
+                                        'Moves money between your accounts',
+                                        style: TextStyle(
+                                          color: cs.onSurfaceVariant,
+                                        ),
                                       ),
+                                    )
+                                  : cats.isEmpty
+                                  ? const Text(
+                                      'No categories. Add some in the Accounts tab.',
+                                    )
+                                  : TileGrid(
+                                      children: [
+                                        for (final c in cats)
+                                          IconTile(
+                                            key: Key('tag-${c.id}'),
+                                            icon: c.iconData,
+                                            color: Color(c.color),
+                                            label: c.name,
+                                            selected: c.id == _categoryId,
+                                            onTap: () => setState(
+                                              () => _categoryId = c.id,
+                                            ),
+                                          ),
+                                      ],
                                     ),
-                                  )
-                                : _CategoryPicker(
-                                    categories: cats,
-                                    selectedId: _categoryId,
-                                    onSelect: (id) =>
-                                        setState(() => _categoryId = id),
-                                  ),
+                            ),
                           ),
                           if (!showPad) ...[
                             const SizedBox(height: 6),
-                            Row(
-                              children: [
-                                Expanded(child: _noteField(cats)),
-                                const SizedBox(width: 6),
-                                OutlinedButton.icon(
-                                  onPressed: _pickDate,
-                                  icon: const Icon(Icons.event, size: 16),
-                                  label: Text(dateLabel),
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(0, 42),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                    ),
-                                  ),
+                            _noteField(),
+                            if (_noteFocus.hasFocus && _history.isNotEmpty)
+                              TextFieldTapRegion(child: _suggestions(cats)),
+                            if (_commentOpen) ...[
+                              const SizedBox(height: 6),
+                              TextField(
+                                key: const Key('comment-field'),
+                                controller: _commentCtl,
+                                focusNode: _commentFocus,
+                                minLines: 1,
+                                maxLines: 3,
+                                keyboardType: TextInputType.multiline,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                style: const TextStyle(fontSize: 15),
+                                onTapOutside: (_) => _commentFocus.unfocus(),
+                                decoration: _boxed(
+                                  'Add a comment (optional)',
+                                  Icons.chat_bubble_outline,
                                 ),
-                                const SizedBox(width: 6),
-                                Tooltip(
-                                  message: _hasReceipt
-                                      ? 'Receipt attached'
-                                      : 'Attach receipt',
-                                  child: OutlinedButton(
+                              ),
+                            ],
+                            const SizedBox(height: 8),
+                            TextFieldTapRegion(
+                              child: Row(
+                                children: [
+                                  _action(
+                                    key: const Key('comment-button'),
+                                    tooltip: 'Comment',
+                                    icon: Icons.chat_bubble_outline,
+                                    on: _commentOpen,
+                                    onPressed: _openComment,
+                                  ),
+                                  _action(
+                                    tooltip: _hasReceipt
+                                        ? 'Receipt attached'
+                                        : 'Attach receipt',
+                                    icon: _hasReceipt
+                                        ? Icons.receipt_long
+                                        : Icons.add_a_photo_outlined,
+                                    on: _hasReceipt,
                                     onPressed: _receiptSheet,
-                                    style: OutlinedButton.styleFrom(
-                                      minimumSize: const Size(44, 42),
-                                      padding: EdgeInsets.zero,
-                                      backgroundColor: _hasReceipt
-                                          ? cs.primaryContainer
-                                          : null,
-                                    ),
-                                    child: Icon(
-                                      _hasReceipt
-                                          ? Icons.receipt_long
-                                          : Icons.add_a_photo_outlined,
-                                      size: 20,
-                                    ),
                                   ),
-                                ),
-                                if (canRepeat) ...[
-                                  const SizedBox(width: 6),
-                                  Tooltip(
-                                    message: _repeat == null
-                                        ? 'Repeat'
-                                        : 'Repeats ${_repeat!.name}',
-                                    child: OutlinedButton(
+                                  if (canRepeat)
+                                    _action(
                                       key: const Key('repeat-button'),
+                                      tooltip: _repeat == null
+                                          ? 'Repeat'
+                                          : 'Repeats ${_repeat!.name}',
+                                      icon: Icons.repeat,
+                                      on: _repeat != null,
                                       onPressed: _repeatSheet,
-                                      style: OutlinedButton.styleFrom(
-                                        minimumSize: const Size(44, 42),
-                                        padding: EdgeInsets.zero,
-                                        backgroundColor: _repeat != null
-                                            ? cs.primaryContainer
-                                            : null,
+                                    ),
+                                  Expanded(
+                                    child: SizedBox(
+                                      height: 46,
+                                      child: FilledButton(
+                                        onPressed: _saving ? null : _save,
+                                        style: FilledButton.styleFrom(
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              14,
+                                            ),
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          'Save',
+                                          style: TextStyle(fontSize: 16),
+                                        ),
                                       ),
-                                      child: const Icon(Icons.repeat, size: 20),
                                     ),
                                   ),
                                 ],
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            TextField(
-                              key: const Key('comment-field'),
-                              controller: _commentCtl,
-                              focusNode: _commentFocus,
-                              minLines: 1,
-                              maxLines: 3,
-                              keyboardType: TextInputType.multiline,
-                              textCapitalization: TextCapitalization.sentences,
-                              style: const TextStyle(fontSize: 15),
-                              onTapOutside: (_) => _commentFocus.unfocus(),
-                              decoration: const InputDecoration(
-                                hintText: 'Add a comment (optional)',
-                                prefixIcon: Icon(
-                                  Icons.chat_bubble_outline,
-                                  size: 18,
-                                ),
-                                prefixIconConstraints: BoxConstraints(
-                                  minWidth: 34,
-                                  minHeight: 34,
-                                ),
-                                border: OutlineInputBorder(),
-                                contentPadding: EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 10,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            SizedBox(
-                              width: double.infinity,
-                              height: 44,
-                              child: FilledButton(
-                                onPressed: _saving ? null : _save,
-                                child: const Text(
-                                  'Save',
-                                  style: TextStyle(fontSize: 16),
-                                ),
                               ),
                             ),
                           ],
@@ -1024,194 +1124,6 @@ class _TxEditScreenState extends State<TxEditScreen> {
               ),
             );
           },
-        ),
-      ),
-    );
-  }
-}
-
-class _Tier {
-  final double height, font, hPad;
-  final bool icon;
-  const _Tier(this.height, this.font, this.hPad, this.icon);
-}
-
-const _tagTiers = [
-  _Tier(36, 14, 12, true),
-  _Tier(32, 13, 10, true),
-  _Tier(28, 12, 9, true),
-  _Tier(26, 11, 8, false),
-  _Tier(23, 10, 6, false),
-];
-const _tagGap = 6.0, _tagRunGap = 5.0, _tagIconW = 18.0, _tagSlack = 4.0;
-
-class _TagPlan {
-  final _Tier tier;
-  final double height;
-  final bool fits;
-  const _TagPlan(this.tier, this.height, this.fits);
-}
-
-/// Measures the labels, simulates the wrap and picks the largest tag size whose
-/// rows fit [maxHeight]. Pass `double.infinity` for the natural (biggest) size.
-_TagPlan _planTags(
-  BuildContext context,
-  List<Category> categories,
-  double maxWidth,
-  double maxHeight,
-) {
-  final scaler = MediaQuery.textScalerOf(context);
-  final base = DefaultTextStyle.of(context).style;
-
-  double textWidth(String s, double font) {
-    final p = TextPainter(
-      text: TextSpan(
-        text: s,
-        style: base.copyWith(fontSize: font, fontWeight: FontWeight.w500),
-      ),
-      textDirection: TextDirection.ltr,
-      textScaler: scaler,
-      maxLines: 1,
-    )..layout();
-    return p.width;
-  }
-
-  double heightFor(_Tier t) {
-    var rows = 1;
-    var x = 0.0;
-    for (final c in categories) {
-      final w =
-          (t.hPad * 2 +
-                  (t.icon ? _tagIconW : 0) +
-                  textWidth(c.name, t.font) +
-                  _tagSlack)
-              .clamp(0, maxWidth)
-              .toDouble();
-      if (x > 0 && x + _tagGap + w > maxWidth) {
-        rows++;
-        x = w;
-      } else {
-        x += (x > 0 ? _tagGap : 0) + w;
-      }
-    }
-    return rows * t.height + (rows - 1) * _tagRunGap;
-  }
-
-  for (final t in _tagTiers) {
-    final h = heightFor(t);
-    if (h <= maxHeight) return _TagPlan(t, h, true);
-  }
-  final last = _tagTiers.last;
-  return _TagPlan(last, heightFor(last), false);
-}
-
-/// Category tags that never scroll: they use the largest tag size that fits the
-/// space they are given.
-class _CategoryPicker extends StatelessWidget {
-  final List<Category> categories;
-  final String? selectedId;
-  final ValueChanged<String> onSelect;
-  const _CategoryPicker({
-    required this.categories,
-    required this.selectedId,
-    required this.onSelect,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (categories.isEmpty) {
-      return const Center(
-        child: Text('No categories. Add some in More → Categories.'),
-      );
-    }
-    final cs = Theme.of(context).colorScheme;
-    return LayoutBuilder(
-      builder: (context, box) {
-        final plan = _planTags(
-          context,
-          categories,
-          box.maxWidth,
-          box.maxHeight,
-        );
-        final tags = Wrap(
-          spacing: _tagGap,
-          runSpacing: _tagRunGap,
-          children: [
-            for (final c in categories)
-              _Tag(
-                category: c,
-                tier: plan.tier,
-                selected: c.id == selectedId,
-                cs: cs,
-                onTap: () => onSelect(c.id),
-              ),
-          ],
-        );
-        // Normally everything fits without scrolling. Only if someone has so many
-        // custom categories that even the smallest tags don't fit do we allow
-        // this small area to scroll, so no category is ever unreachable.
-        return plan.fits
-            ? Align(alignment: Alignment.topLeft, child: tags)
-            : SingleChildScrollView(child: tags);
-      },
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  final Category category;
-  final _Tier tier;
-  final bool selected;
-  final ColorScheme cs;
-  final VoidCallback onTap;
-  const _Tag({
-    required this.category,
-    required this.tier,
-    required this.selected,
-    required this.cs,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? cs.primaryContainer : cs.surfaceContainerHighest,
-      shape: StadiumBorder(
-        side: BorderSide(
-          color: selected ? cs.primary : Colors.transparent,
-          width: 1.5,
-        ),
-      ),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: SizedBox(
-          height: tier.height,
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: tier.hPad),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (tier.icon) ...[
-                  Icon(
-                    category.iconData,
-                    size: kCategoryIconSize,
-                    color: Color(category.color),
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                Text(
-                  category.name,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: tier.font,
-                    fontWeight: FontWeight.w500,
-                    color: selected ? cs.onPrimaryContainer : cs.onSurface,
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
       ),
     );

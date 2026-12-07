@@ -46,8 +46,8 @@ class SilentWalletApp extends StatelessWidget {
     return MaterialApp(
       title: 'Silent Wallet',
       debugShowCheckedModeBanner: false,
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
+      theme: buildTheme(Brightness.light, settings.palette),
+      darkTheme: buildTheme(Brightness.dark, settings.palette),
       themeMode: settings.themeMode,
       // The lock sits above the Navigator, so it covers pushed pages too.
       builder: (context, child) =>

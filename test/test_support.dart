@@ -26,8 +26,10 @@ class FakeRepo extends Repo {
       .where((t) => !t.date.isBefore(from) && t.date.isBefore(to))
       .toList();
 
+  Map<String, int> balanceMap = {};
+
   @override
-  Future<Map<String, int>> balances() async => {};
+  Future<Map<String, int>> balances() async => balanceMap;
 
   @override
   Future<List<NoteEntry>> noteHistory() async => buildNoteHistory(

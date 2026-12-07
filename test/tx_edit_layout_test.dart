@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:silentwallet/core/models.dart';
 import 'package:silentwallet/core/repo.dart';
 import 'package:silentwallet/screens/tx_edit.dart';
+import 'package:silentwallet/screens/widgets.dart';
 import 'package:silentwallet/services/lock.dart';
 import 'package:silentwallet/services/settings.dart';
 import 'package:silentwallet/theme.dart';
@@ -168,11 +169,11 @@ void main() {
         for (final name in _defaultExpense) {
           expect(find.text(name), findsOneWidget, reason: name);
         }
-        // clear gap between the Account field and the first category tag
+        // the categories do not touch the account and date pills
         final gap =
-            t.getRect(find.text(_defaultExpense.first)).top -
-            t.getRect(find.byType(DropdownButtonFormField<String>)).bottom;
-        expect(gap, greaterThanOrEqualTo(16));
+            t.getRect(find.byKey(const Key('tag-e0'))).top -
+            t.getRect(find.byKey(const Key('account-chip'))).bottom;
+        expect(gap, greaterThanOrEqualTo(4));
       });
     }
   });
@@ -335,11 +336,11 @@ void main() {
       final digit = t.widget<Material>(
         find.ancestor(of: _pad('5'), matching: find.byType(Material)).first,
       );
-      expect(digit.color, cs.surfaceContainerHighest);
+      expect(digit.color, Colors.transparent); // digits sit on the card
       final panel = t.widget<Container>(
         find.ancestor(of: _pad('5'), matching: find.byType(Container)).last,
       );
-      expect(panel.color, cs.surfaceContainer);
+      expect((panel.decoration as BoxDecoration).color, cs.surfaceContainer);
     });
 
     testWidgets(
@@ -378,43 +379,41 @@ void main() {
 
   group('phone keyboard for the note', () {
     for (final p in phones.take(2)) {
-      testWidgets(
-        'scrolls up so note, date, receipt and Save sit above it: ${p.$1}',
-        (t) async {
-          await _pump(t, p.$2, top: p.$3, bottom: p.$4);
-          await _toNote(t);
-          expect(_pageScrollExtent(t), 0);
-          // the phone keyboard opens
-          t.view.viewInsets = const FakeViewPadding(bottom: 300);
-          addTearDown(t.view.resetViewInsets);
-          await t.pumpAndSettle();
-          expect(tester(t), isNull);
-          final keyboardTop = p.$2.height - 300;
+      testWidgets('note, date, receipt and Save sit above it: ${p.$1}', (
+        t,
+      ) async {
+        await _pump(t, p.$2, top: p.$3, bottom: p.$4);
+        await _toNote(t);
+        expect(_pageScrollExtent(t), 0);
+        // the phone keyboard opens
+        t.view.viewInsets = const FakeViewPadding(bottom: 300);
+        addTearDown(t.view.resetViewInsets);
+        await t.pumpAndSettle();
+        expect(tester(t), isNull);
+        final keyboardTop = p.$2.height - 300;
+        // only a short phone needs to scroll now
+        if (p.$2.height < 700) expect(_pageScrollExtent(t), greaterThan(0));
+        // the date sits at the top; a short phone scrolls past it
+        for (final f in [
+          _noteField,
+          if (p.$2.height >= 700) find.byIcon(Icons.event),
+          find.byIcon(Icons.add_a_photo_outlined),
+          find.text('Save'),
+        ]) {
+          expect(f, findsOneWidget);
+          final r = t.getRect(f);
           expect(
-            _pageScrollExtent(t),
-            greaterThan(0),
-          ); // page is scrollable now…
-          for (final f in [
-            _noteField,
-            find.byIcon(Icons.event),
-            find.byIcon(Icons.add_a_photo_outlined),
-            find.text('Save'),
-          ]) {
-            expect(f, findsOneWidget);
-            final r = t.getRect(f);
-            expect(
-              r.bottom,
-              lessThanOrEqualTo(keyboardTop),
-              reason: '$f below the keyboard',
-            );
-            expect(r.top, greaterThanOrEqualTo(0));
-          }
-          // …and returns to the fixed layout when the keyboard closes
-          t.view.viewInsets = FakeViewPadding.zero;
-          await t.pumpAndSettle();
-          expect(_pageScrollExtent(t), 0);
-        },
-      );
+            r.bottom,
+            lessThanOrEqualTo(keyboardTop),
+            reason: '$f below the keyboard',
+          );
+          expect(r.top, greaterThanOrEqualTo(0));
+        }
+        // …and returns to the fixed layout when the keyboard closes
+        t.view.viewInsets = FakeViewPadding.zero;
+        await t.pumpAndSettle();
+        expect(_pageScrollExtent(t), 0);
+      });
     }
 
     for (final p in phones) {
@@ -809,15 +808,24 @@ void main() {
   });
 
   group('categories and accounts', () {
-    testWidgets('category tag icons use the shared icon size', (t) async {
+    testWidgets('the categories are a five-across grid of icon tiles', (
+      t,
+    ) async {
       await _pump(t, const Size(393, 851));
-      final tag = find
-          .ancestor(of: find.text('Groceries'), matching: find.byType(InkWell))
-          .first;
-      final icon = t.widget<Icon>(
-        find.descendant(of: tag, matching: find.byType(Icon)).first,
+      Rect tile(int i) => t.getRect(find.byKey(Key('tag-e$i')));
+      for (var i = 1; i < 5; i++) {
+        expect(tile(i).top, tile(0).top);
+        expect(tile(i).left, greaterThan(tile(i - 1).left));
+      }
+      expect(tile(5).top, greaterThan(tile(0).bottom));
+      expect(tile(5).left, tile(0).left);
+      final icon = t.widget<IconBox>(
+        find.descendant(
+          of: find.byKey(const Key('tag-e1')),
+          matching: find.byType(IconBox),
+        ),
       );
-      expect(icon.size, kCategoryIconSize);
+      expect(icon.size, 30);
     });
 
     testWidgets('income shows its own categories, transfer shows none', (
@@ -836,6 +844,10 @@ void main() {
       expect(find.text('To'), findsOneWidget);
     });
 
+    String? chosenAccount(WidgetTester t) => t
+        .widget<PopupMenuButton<String>>(find.byKey(const Key('account-chip')))
+        .initialValue;
+
     testWidgets('new transactions start on the default account', (t) async {
       final accounts = [
         Account(
@@ -846,48 +858,97 @@ void main() {
         Account(id: 'a1', name: 'Cash', type: 'Cash', isDefault: true),
       ];
       await _pump(t, const Size(393, 851), accounts: accounts);
-      final dd = t.widget<DropdownButtonFormField<String>>(
-        find.byType(DropdownButtonFormField<String>),
-      );
-      expect(dd.initialValue, 'a1');
+      expect(chosenAccount(t), 'a1');
     });
 
     testWidgets('without a default the first account is used', (t) async {
       await _pump(t, const Size(393, 851));
-      final dd = t.widget<DropdownButtonFormField<String>>(
-        find.byType(DropdownButtonFormField<String>),
+      expect(chosenAccount(t), 'a1');
+    });
+
+    testWidgets('the account pill changes the account that is saved', (
+      t,
+    ) async {
+      final repo = await _pump(t, const Size(393, 851));
+      await t.tap(find.byKey(const Key('account-chip')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('HDFC Savings').last);
+      await t.pumpAndSettle();
+      await _toNote(t, '10');
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(repo.saved.single.accountId, 'a2');
+    });
+
+    // the size of the phone this was designed for, with its 20 categories
+    testWidgets('20 categories: all visible above the keypad', (t) async {
+      await _pump(t, const Size(411, 911), top: 36, extra: 6);
+      expect(tester(t), isNull);
+      expect(_pageScrollExtent(t), 0);
+      expect(
+        t.getRect(find.byKey(const Key('tag-x5'))).bottom,
+        lessThanOrEqualTo(t.getRect(_pad('1')).top - 30),
       );
-      expect(dd.initialValue, 'a1');
     });
 
     testWidgets(
-      'many custom categories: tags shrink to fit, nothing is hidden',
+      '20 categories stay on screen with the keyboard open, nothing scrolls',
       (t) async {
-        await _pump(t, const Size(393, 851), extra: 8);
-        expect(tester(t), isNull);
-        expect(
-          find.byType(SingleChildScrollView),
-          findsOneWidget,
-        ); // page shell only
-        expect(find.text('Custom tag 7'), findsOneWidget);
-        expect(
-          t.getRect(find.text('Custom tag 7')).bottom,
-          lessThanOrEqualTo(t.getRect(_pad('1')).top),
+        await _pump(
+          t,
+          const Size(411, 911),
+          top: 36,
+          extra: 6,
+          txs: [sampleTx('1', DateTime(2026, 3, 1), note: 'Icecream')],
         );
+        await _toNote(t, '270');
+        t.view.viewInsets = const FakeViewPadding(bottom: 320);
+        t.view.padding = const FakeViewPadding(top: 36); // keyboard covers it
+        addTearDown(t.view.resetViewInsets);
+        await t.pumpAndSettle();
+        expect(tester(t), isNull);
+        expect(_pageScrollExtent(t), 0);
+        final noteTop = t.getRect(_noteField).top;
+        for (final id in [for (var i = 0; i < 14; i++) 'e$i', 'x0', 'x5']) {
+          final r = t.getRect(find.byKey(Key('tag-$id')));
+          expect(r.top, greaterThanOrEqualTo(36), reason: id);
+          expect(r.bottom, lessThanOrEqualTo(noteTop), reason: id);
+        }
+        expect(
+          t.getRect(find.text('Icecream')).top,
+          greaterThan(t.getRect(_noteField).bottom),
+        );
+        expect(
+          t.getRect(find.text('Save')).bottom,
+          lessThanOrEqualTo(911 - 320),
+        );
+        // choosing a category keeps the keyboard where it is
+        await t.tap(find.byKey(const Key('tag-x5')));
+        await t.pumpAndSettle();
+        expect(t.widget<TextField>(_noteField).focusNode!.hasFocus, isTrue);
       },
     );
 
-    testWidgets(
-      'absurd category count falls back to scrolling instead of hiding tags',
-      (t) async {
-        await _pump(t, const Size(360, 640), extra: 60);
-        expect(tester(t), isNull);
-        expect(
-          find.byType(SingleChildScrollView),
-          findsNWidgets(2),
-        ); // page shell + tag area
-      },
-    );
+    testWidgets('too many categories scroll instead of hiding', (t) async {
+      final repo = await _pump(t, const Size(360, 640), extra: 40);
+      expect(tester(t), isNull);
+      final last = find.byKey(const Key('tag-x39'));
+      await t.scrollUntilVisible(
+        last,
+        100,
+        scrollable: find
+            .descendant(
+              of: find.byType(SingleChildScrollView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await t.tap(last);
+      await _toNote(t);
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(repo.saved.single.categoryId, 'x39');
+    });
   });
 
   group('note suggestions', () {
@@ -913,7 +974,7 @@ void main() {
       sampleTx('4', DateTime(2026, 3, 4), note: 'Uber ride', categoryId: 'e3'),
     ];
 
-    testWidgets('come from earlier notes and appear above the field', (
+    testWidgets('come from earlier notes and appear in a row below the field', (
       t,
     ) async {
       await _pump(t, const Size(393, 851), txs: txs);
@@ -929,8 +990,8 @@ void main() {
       expect(find.text('Zomato lunch'), findsOneWidget);
       expect(find.text('Uber ride'), findsNothing);
       expect(
-        t.getRect(find.text('Zomato dinner')).bottom,
-        lessThan(t.getRect(_noteField).top),
+        t.getRect(find.text('Zomato dinner')).top,
+        greaterThan(t.getRect(_noteField).bottom),
       );
       await t.tap(find.text('Zomato dinner'));
       await t.pumpAndSettle();
@@ -962,7 +1023,7 @@ void main() {
       expect(find.byIcon(Icons.history), findsNothing);
     });
 
-    testWidgets('plain text (no usage counts) in a fixed, scrollable list', (
+    testWidgets('plain text (no usage counts) in one sideways-scrolling row', (
       t,
     ) async {
       final many = [
@@ -985,9 +1046,9 @@ void main() {
       expect(list, findsOneWidget);
       expect(find.textContaining(RegExp(r'x\d')), findsNothing);
       expect(find.text('Repeat note'), findsOneWidget);
-      expect(t.getSize(list).height, lessThanOrEqualTo(4.5 * 44 + 0.5));
+      expect(t.getSize(list).height, lessThanOrEqualTo(40));
       expect(find.text('Note number 00'), findsNothing);
-      await t.drag(list, const Offset(0, -3000));
+      await t.drag(list, const Offset(-6000, 0));
       await t.pumpAndSettle();
       expect(find.text('Note number 00'), findsOneWidget);
     });

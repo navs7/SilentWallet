@@ -4,9 +4,10 @@ import 'package:provider/provider.dart';
 import '../core/models.dart';
 import '../core/repo.dart';
 import '../util.dart';
+import 'widgets.dart';
 
 /// The add / edit sheet for a category (shared by the Categories page and the
-/// Manage tab).
+/// Accounts tab).
 Future<void> showCategoryEditor(
   BuildContext context,
   Category? c,
@@ -133,112 +134,89 @@ Future<void> showCategoryEditor(
   );
 }
 
-/// Categories as compact tags (tap to edit, "Add" to create), for embedding in
-/// another page such as the Manage tab.
-class CategoriesSection extends StatelessWidget {
-  /// In edit mode the tags show a pencil and open the editor when tapped.
-  final bool editing;
-  const CategoriesSection({super.key, this.editing = false});
+/// Expense and income categories as icon grids, each with its own Edit mode
+/// (tiles then show a pencil and open the editor) and a "New" tile.
+class CategoriesSection extends StatefulWidget {
+  const CategoriesSection({super.key});
+  @override
+  State<CategoriesSection> createState() => _CategoriesSectionState();
+}
+
+class _CategoriesSectionState extends State<CategoriesSection> {
+  final _editing = <TxType>{};
 
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<Repo>();
     final cs = Theme.of(context).colorScheme;
-    Widget group(String title, TxType kind) => Padding(
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: Theme.of(context).textTheme.labelLarge
-                ?.copyWith(color: cs.onSurfaceVariant),
-          ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final c in repo.categories.where((c) => c.kind == kind))
-                _CategoryTag(
-                  category: c,
-                  editing: editing,
-                  onTap: editing
-                      ? () => showCategoryEditor(context, c, kind)
-                      : null,
-                ),
-              ActionChip(
-                key: Key('add-category-${kind.name}'),
-                avatar: const Icon(Icons.add, size: 16),
-                label: const Text('Add'),
-                visualDensity: VisualDensity.compact,
-                onPressed: () => showCategoryEditor(context, null, kind),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        group('Expense', TxType.expense),
-        group('Income', TxType.income),
-      ],
-    );
-  }
-}
-
-class _CategoryTag extends StatelessWidget {
-  final Category category;
-  final bool editing;
-  final VoidCallback? onTap;
-  const _CategoryTag({
-    required this.category,
-    required this.editing,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      key: Key('cat-chip-${category.id}'),
-      color: editing ? cs.secondaryContainer : cs.surfaceContainerHighest,
-      shape: const StadiumBorder(),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    List<Widget> group(String title, TxType kind) {
+      final editing = _editing.contains(kind);
+      return [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                category.iconData,
-                size: kCategoryIconSize,
-                color: Color(category.color),
-              ),
-              const SizedBox(width: 5),
-              Text(
-                category.name,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleSmall,
                 ),
               ),
-              if (editing) ...[
-                const SizedBox(width: 6),
-                Icon(
-                  Icons.edit_outlined,
-                  size: 13,
-                  color: cs.onSecondaryContainer,
+              TextButton(
+                key: Key('edit-categories-${kind.name}'),
+                onPressed: () => setState(
+                  () => editing ? _editing.remove(kind) : _editing.add(kind),
                 ),
-              ],
+                child: Text(editing ? 'Done' : 'Edit'),
+              ),
             ],
           ),
         ),
-      ),
+        if (editing)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: Text(
+              'Tap a category to rename, recolour or delete it.',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: cs.onSurfaceVariant),
+            ),
+          ),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            child: TileGrid(
+              children: [
+                for (final c in repo.categories.where((c) => c.kind == kind))
+                  IconTile(
+                    key: Key('cat-chip-${c.id}'),
+                    icon: c.iconData,
+                    color: Color(c.color),
+                    label: c.name,
+                    editing: editing,
+                    onTap: editing
+                        ? () => showCategoryEditor(context, c, kind)
+                        : null,
+                  ),
+                IconTile(
+                  key: Key('add-category-${kind.name}'),
+                  icon: Icons.add,
+                  color: cs.primary,
+                  label: 'New',
+                  onTap: () => showCategoryEditor(context, null, kind),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ];
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...group('Expense categories', TxType.expense),
+        ...group('Income categories', TxType.income),
+      ],
     );
   }
 }

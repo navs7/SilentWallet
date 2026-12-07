@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../core/repo.dart';
 import '../theme.dart';
 import '../util.dart';
+import 'widgets.dart';
 
 enum _Mode { month, year, custom, all }
 
@@ -241,6 +242,34 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
+  static const _modeNames = {
+    _Mode.month: 'Month',
+    _Mode.year: 'Year',
+    _Mode.custom: 'Custom',
+    _Mode.all: 'All',
+  };
+
+  Widget _periodPill() => PopupMenuButton<_Mode>(
+    key: const Key('period-pill'),
+    tooltip: 'Period',
+    initialValue: _mode,
+    onSelected: _setMode,
+    itemBuilder: (_) => [
+      for (final e in _modeNames.entries)
+        PopupMenuItem(value: e.key, child: Text(e.value)),
+    ],
+    child: Chip(
+      shape: const StadiumBorder(),
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(_modeNames[_mode]!),
+          const Icon(Icons.expand_more, size: 18),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<Repo>();
@@ -253,20 +282,28 @@ class _ReportsScreenState extends State<ReportsScreen> {
         return ListView(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 80),
           children: [
-            SegmentedButton<_Mode>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: _Mode.month, label: Text('Month')),
-                ButtonSegment(value: _Mode.year, label: Text('Year')),
-                ButtonSegment(value: _Mode.custom, label: Text('Custom')),
-                ButtonSegment(value: _Mode.all, label: Text('All')),
+            Row(
+              children: [
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    'Reports',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ),
+                _periodPill(),
               ],
-              selected: {_mode},
-              onSelectionChanged: (s) => _setMode(s.first),
             ),
             _selector(context, range),
             SegmentedButton<TxType>(
               showSelectedIcon: false,
+              style: SegmentedButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.outlineVariant,
+                selectedBackgroundColor: Theme.of(context)
+                    .colorScheme
+                    .surfaceContainer,
+                side: BorderSide.none,
+              ),
               segments: const [
                 ButtonSegment(value: TxType.expense, label: Text('Expenses')),
                 ButtonSegment(value: TxType.income, label: Text('Income')),
@@ -283,13 +320,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                 ),
               )
             else ...[
-              _summary(context, d),
-              const SizedBox(height: 8),
               _byCategory(context, d, repo),
-              if (months.length > 1) ...[
-                const SizedBox(height: 8),
-                _trend(context, d, months),
-              ],
+              if (months.length > 1) _trend(context, d, months),
             ],
           ],
         );
@@ -328,188 +360,151 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return d;
   }
 
-  Widget _summary(BuildContext context, _Data d) {
-    final cs = Theme.of(context).colorScheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            _num('Income', d.income, Colors.green.shade600),
-            _num('Expense', d.expense, Colors.red.shade400),
-            _num('Saved', d.income - d.expense, cs.primary),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _num(String l, int v, Color c) => Expanded(
-    child: Column(
-      children: [
-        Text(l, style: Theme.of(context).textTheme.labelMedium),
-        const SizedBox(height: 4),
-        FittedBox(
-          child: Text(
-            money(v, compact: true),
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-              color: c,
-              fontWeight: FontWeight.w600,
-              fontFeatures: kTabularFigures,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-
+  /// Total for the period, how it splits, then one bar per category.
   Widget _byCategory(BuildContext context, _Data d, Repo repo) {
+    final cs = Theme.of(context).colorScheme;
     final total = d.byCat.values.fold<int>(0, (a, b) => a + b);
-    if (total == 0) {
-      return const Card(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Center(child: Text('No data for this period')),
-        ),
-      );
-    }
     final entries = d.byCat.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     Color colorOf(String id) => Color(repo.category(id)?.color ?? 0xFF90A4AE);
-    String nameOf(String id) => repo.category(id)?.name ?? 'Uncategorized';
+    final spending = _kind == TxType.expense;
+    final other = spending
+        ? 'Income ${money(d.income, compact: true)}'
+        : 'Spent ${money(d.expense, compact: true)}';
+    final muted = TextStyle(fontSize: 13, color: cs.onSurfaceVariant);
     return Card(
+      margin: const EdgeInsets.symmetric(vertical: 4),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              height: 170,
-              child: PieChart(
-                PieChartData(
-                  sectionsSpace: 2,
-                  centerSpaceRadius: 42,
-                  sections: [
-                    for (final e in entries)
-                      PieChartSectionData(
-                        value: e.value.toDouble(),
-                        color: colorOf(e.key),
-                        radius: 42,
-                        title: e.value / total >= 0.07
-                            ? '${(e.value * 100 / total).round()}%'
-                            : '',
-                        titleStyle: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
+            Column(
+              key: const Key('cat-total'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(spending ? 'Total spent' : 'Total received', style: muted),
+                BigMoney(total, color: cs.onSurface, size: 30),
+              ],
+            ),
+            Text(
+              '$other · Saved ${money(d.income - d.expense, compact: true)}',
+              key: const Key('report-summary'),
+              style: muted,
+            ),
+            const SizedBox(height: 10),
+            if (total == 0)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: Text('No data for this period')),
+              )
+            else ...[
+              ClipRRect(
+                borderRadius: BorderRadius.circular(9),
+                child: SizedBox(
+                  height: 10,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 2,
+                    children: [
+                      for (final e in entries)
+                        Expanded(
+                          // per mille; the floor keeps a tiny share visible
+                          flex: (e.value * 1000 ~/ total).clamp(5, 1000),
+                          child: ColoredBox(color: colorOf(e.key)),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            _catRow(
-              context,
-              key: const Key('cat-header'),
-              name: 'Category',
-              amount: 'Amount',
-              share: 'Share',
-              header: true,
-            ),
-            Divider(
-              height: 1,
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-            for (final e in entries)
-              _catRow(
-                context,
-                key: Key('cat-row-${e.key}'),
-                dot: colorOf(e.key),
-                name: nameOf(e.key),
-                amount: money(e.value),
-                share: '${(e.value * 100 / total).toStringAsFixed(0)}%',
-              ),
-            Divider(
-              height: 1,
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-            _catRow(
-              context,
-              key: const Key('cat-total'),
-              name: 'Total',
-              amount: money(total),
-              share: '100%',
-              total: true,
-            ),
+              const SizedBox(height: 6),
+              for (final e in entries)
+                _catRow(
+                  context,
+                  id: e.key,
+                  category: repo.category(e.key),
+                  amount: e.value,
+                  share: e.value / total,
+                ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  /// One row of the category table. The columns have fixed widths so the
-  /// amounts and shares line up exactly from row to row.
   Widget _catRow(
     BuildContext context, {
-    required Key key,
-    required String name,
-    required String amount,
-    required String share,
-    Color? dot,
-    bool header = false,
-    bool total = false,
+    required String id,
+    required Category? category,
+    required int amount,
+    required double share,
   }) {
-    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    final TextStyle nameStyle = header
-        ? TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: muted)
-        : TextStyle(
-            fontSize: 16,
-            fontWeight: total ? FontWeight.w700 : FontWeight.w500,
-          );
-    final TextStyle amountStyle = header
-        ? nameStyle
-        : TextStyle(
-            fontSize: 16,
-            fontWeight: total ? FontWeight.w700 : FontWeight.w600,
-            fontFeatures: kTabularFigures,
-          );
-    final TextStyle shareStyle = header
-        ? nameStyle
-        : TextStyle(
-            fontSize: 15,
-            fontWeight: total ? FontWeight.w700 : FontWeight.w500,
-            color: total ? null : muted,
-            fontFeatures: kTabularFigures,
-          );
+    final cs = Theme.of(context).colorScheme;
+    final color = Color(category?.color ?? 0xFF90A4AE);
     return Padding(
-      key: key,
-      padding: EdgeInsets.symmetric(vertical: header ? 6 : 8),
+      key: Key('cat-row-$id'),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         children: [
-          SizedBox(
-            width: 22,
-            child: dot == null
-                ? null
-                : Align(
-                    alignment: Alignment.centerLeft,
-                    child: CircleAvatar(radius: 6, backgroundColor: dot),
-                  ),
-          ),
+          IconBox(category?.iconData ?? Icons.category, color),
+          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: nameStyle,
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        category?.name ?? 'Uncategorized',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      money(amount),
+                      textAlign: TextAlign.right,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: kTabularFigures,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Expanded(
+                      child: LinearProgressIndicator(
+                        value: share,
+                        minHeight: 5,
+                        borderRadius: BorderRadius.circular(9),
+                        color: color,
+                        backgroundColor: cs.outlineVariant,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 44,
+                      child: Text(
+                        '${(share * 100).toStringAsFixed(0)}%',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: cs.onSurfaceVariant,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ),
-          SizedBox(
-            width: 108,
-            child: Text(amount, textAlign: TextAlign.right, style: amountStyle),
-          ),
-          SizedBox(
-            width: 54,
-            child: Text(share, textAlign: TextAlign.right, style: shareStyle),
           ),
         ],
       ),
@@ -527,28 +522,39 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final cs = Theme.of(context).colorScheme;
     final dense = months.length > 8;
     final multiYear = months.first.year != months.last.year;
+    final now = DateTime.now();
+    // the month being looked at; otherwise today's, if the chart has it
+    final current = _mode == _Mode.month
+        ? _month
+        : DateTime(now.year, now.month);
+    Color shade(Color c, DateTime m) =>
+        !months.contains(current) || m == current
+        ? c
+        : c.withValues(alpha: 0.45);
     return Card(
+      margin: const EdgeInsets.symmetric(vertical: 4),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Monthly trend',
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-            const SizedBox(height: 8),
             Row(
               children: [
-                Icon(Icons.circle, size: 10, color: Colors.red.shade400),
-                const Text(' Expense   '),
-                Icon(Icons.circle, size: 10, color: Colors.green.shade600),
-                const Text(' Income'),
+                Expanded(
+                  child: Text(
+                    'Monthly trend',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                Icon(Icons.circle, size: 8, color: Colors.red.shade400),
+                const Text(' Expense   ', style: TextStyle(fontSize: 12)),
+                Icon(Icons.circle, size: 8, color: Colors.green.shade600),
+                const Text(' Income', style: TextStyle(fontSize: 12)),
               ],
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 10),
             SizedBox(
-              height: 170,
+              height: 120,
               child: BarChart(
                 BarChartData(
                   maxY: maxV / 100 * 1.15,
@@ -598,13 +604,13 @@ class _ReportsScreenState extends State<ReportsScreen> {
                         barRods: [
                           BarChartRodData(
                             toY: (d.trend[months[i]]?[0] ?? 0) / 100,
-                            color: Colors.red.shade400,
+                            color: shade(Colors.red.shade400, months[i]),
                             width: dense ? 7 : 10,
                             borderRadius: BorderRadius.circular(3),
                           ),
                           BarChartRodData(
                             toY: (d.trend[months[i]]?[1] ?? 0) / 100,
-                            color: Colors.green.shade600,
+                            color: shade(Colors.green.shade600, months[i]),
                             width: dense ? 7 : 10,
                             borderRadius: BorderRadius.circular(3),
                           ),

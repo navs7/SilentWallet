@@ -7,6 +7,7 @@ import '../services/lock.dart';
 import '../services/notifications.dart';
 import '../services/screen_guard.dart';
 import '../services/settings.dart';
+import '../theme.dart';
 import '../util.dart';
 import 'backup_screen.dart';
 import 'recurring_screen.dart';
@@ -27,7 +28,7 @@ class MoreScreen extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-          child: Text('More', style: Theme.of(context).textTheme.titleLarge),
+          child: Text('More', style: Theme.of(context).textTheme.headlineSmall),
         ),
         if (s.backupDue(repo.hasData))
           Card(
@@ -153,6 +154,40 @@ class MoreScreen extends StatelessWidget {
               DropdownMenuItem(value: ThemeMode.dark, child: Text('Dark')),
             ],
             onChanged: (m) => s.setTheme(m!),
+          ),
+        ),
+        const ListTile(
+          leading: Icon(Icons.palette_outlined),
+          title: Text('Colour theme'),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final e in palettes.entries)
+                ChoiceChip(
+                  key: Key('palette-${e.key}'),
+                  showCheckmark: false,
+                  // ringed, so the charcoal dot shows on a dark page
+                  avatar: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: e.value.brand,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outline,
+                      ),
+                    ),
+                    child: s.palette == e.key
+                        ? const Icon(Icons.check, size: 14, color: Colors.white)
+                        : const SizedBox.expand(),
+                  ),
+                  label: Text(e.value.name),
+                  selected: s.palette == e.key,
+                  onSelected: (_) => s.setPalette(e.key),
+                ),
+            ],
           ),
         ),
         const Divider(),

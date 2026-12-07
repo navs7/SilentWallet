@@ -36,6 +36,14 @@ class Settings extends ChangeNotifier {
     _ => ThemeMode.system,
   };
 
+  /// Name of the chosen colour theme (a key of `palettes` in theme.dart).
+  String get palette => _p.getString('palette') ?? 'green';
+
+  Future<void> setPalette(String v) async {
+    await _p.setString('palette', v);
+    notifyListeners();
+  }
+
   Future<void> setLock(bool v) async {
     await _p.setBool('lock', v);
     notifyListeners();

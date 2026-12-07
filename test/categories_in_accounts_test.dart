@@ -52,8 +52,8 @@ Future<void> _pump(
 
 Finder _chip(String id) => find.byKey(Key('cat-chip-$id'));
 Finder _account(String id) => find.byKey(Key('account-$id'));
-final _editAccounts = find.byKey(const Key('edit-accounts'));
-final _editCategories = find.byKey(const Key('edit-categories'));
+final _editCategories = find.byKey(const Key('edit-categories-expense'));
+final _editIncome = find.byKey(const Key('edit-categories-income'));
 final _addAccount = find.byKey(const Key('add-account'));
 Finder _scrollable() => find.byType(Scrollable).first;
 Future<void> _show(WidgetTester t, Finder f) =>
@@ -64,33 +64,51 @@ Finder _pencil(Finder item) =>
     find.descendant(of: item, matching: find.byIcon(Icons.edit_outlined));
 
 void main() {
-  group('Manage page: layout and the visible actions', () {
-    testWidgets(
-      'has a Manage title, an Accounts section and a Categories section',
-      (t) async {
-        await _pump(t, const AccountsScreen(), _repo());
-        expect(find.text('Manage'), findsOneWidget);
-        expect(find.text('Total balance'), findsOneWidget);
-        expect(find.text('Accounts'), findsOneWidget);
-        expect(find.text('Categories'), findsOneWidget);
-        expect(find.text('HDFC Savings'), findsOneWidget);
-      },
-    );
-
-    testWidgets('each section says what you can do: Add / Edit buttons', (
+  group('Accounts page: layout and the visible actions', () {
+    testWidgets('has a title, a balance card and its three sections', (
       t,
     ) async {
       await _pump(t, const AccountsScreen(), _repo());
-      // accounts: Add + Edit
+      expect(find.text('Accounts'), findsOneWidget);
+      expect(find.text('Total balance'), findsOneWidget);
+      expect(find.text('Your accounts'), findsOneWidget);
+      expect(find.text('Expense categories'), findsOneWidget);
+      expect(find.text('HDFC Savings'), findsOneWidget);
+      await _show(t, find.text('Income categories'));
+      expect(find.text('Income categories'), findsOneWidget);
+    });
+
+    testWidgets('the balance card shows each account\'s share of the money', (
+      t,
+    ) async {
+      final repo = _repo();
+      repo.accounts = [
+        Account(id: 'a1', name: 'Cash', type: 'Cash'),
+        Account(id: 'a2', name: 'Bank', type: 'Bank'),
+        Account(id: 'a3', name: 'Card', type: 'Card'),
+      ];
+      repo.balanceMap = {'a1': 75000, 'a2': 25000, 'a3': -5000};
+      await _pump(t, const AccountsScreen(), repo);
+      expect(t.takeException(), isNull);
+      expect(find.text('Cash 75%'), findsOneWidget);
+      expect(find.text('Bank 25%'), findsOneWidget);
+      expect(find.textContaining('Card '), findsNothing); // owes, holds none
+    });
+
+    testWidgets('no money anywhere: no share bar, no crash', (t) async {
+      await _pump(t, const AccountsScreen(), _repo());
+      expect(t.takeException(), isNull);
+      expect(find.textContaining('%'), findsNothing);
+    });
+
+    testWidgets('each section says what you can do: Add / Edit / New', (
+      t,
+    ) async {
+      await _pump(t, const AccountsScreen(), _repo());
       expect(
         find.descendant(of: _addAccount, matching: find.text('Add')),
         findsOneWidget,
       );
-      expect(
-        find.descendant(of: _editAccounts, matching: find.text('Edit')),
-        findsOneWidget,
-      );
-      // categories: Edit, and an Add tag for each kind
       expect(
         find.descendant(of: _editCategories, matching: find.text('Edit')),
         findsOneWidget,
@@ -123,47 +141,19 @@ void main() {
     });
   });
 
-  group('Edit mode for accounts', () {
-    testWidgets('outside edit mode, tapping an account does nothing', (
-      t,
-    ) async {
-      await _pump(t, const AccountsScreen(), _repo());
-      await t.tap(_account('a2'));
-      await t.pumpAndSettle();
-      expect(find.text('Edit account'), findsNothing);
-      expect(_pencil(_account('a2')), findsNothing);
-    });
-
-    testWidgets('Edit shows a pencil on every account and turns into Done', (
-      t,
-    ) async {
-      await _pump(t, const AccountsScreen(), _repo());
-      await t.tap(_editAccounts);
-      await t.pumpAndSettle();
-      expect(
-        find.descendant(of: _editAccounts, matching: find.text('Done')),
-        findsOneWidget,
-      );
-      expect(_pencil(_account('a1')), findsOneWidget);
-      expect(_pencil(_account('a2')), findsOneWidget);
-      expect(
-        find.text('Tap an account to change or delete it.'),
-        findsOneWidget,
-      );
-      await t.tap(_editAccounts); // Done
-      await t.pumpAndSettle();
-      expect(_pencil(_account('a1')), findsNothing);
-      expect(
-        find.descendant(of: _editAccounts, matching: find.text('Edit')),
-        findsOneWidget,
-      );
-    });
-
-    testWidgets('in edit mode a tap opens the account editor', (t) async {
+  group('Accounts rows', () {
+    testWidgets('each has a chevron and a tap opens its editor', (t) async {
       final repo = _repo();
       await _pump(t, const AccountsScreen(), repo);
-      await t.tap(_editAccounts);
-      await t.pumpAndSettle();
+      for (final id in ['a1', 'a2']) {
+        expect(
+          find.descendant(
+            of: _account(id),
+            matching: find.byIcon(Icons.chevron_right),
+          ),
+          findsOneWidget,
+        );
+      }
       await t.tap(_account('a2'));
       await t.pumpAndSettle();
       expect(find.text('Edit account'), findsOneWidget);
@@ -189,17 +179,6 @@ void main() {
       await t.pumpAndSettle();
       expect(repo.accounts.any((a) => a.name == 'Axis Credit Card'), isTrue);
       expect(find.text('Axis Credit Card'), findsOneWidget);
-    });
-
-    testWidgets('Add works without entering edit mode', (t) async {
-      await _pump(t, const AccountsScreen(), _repo());
-      expect(
-        find.descendant(of: _editAccounts, matching: find.text('Edit')),
-        findsOneWidget,
-      );
-      await t.tap(_addAccount);
-      await t.pumpAndSettle();
-      expect(find.text('New account'), findsOneWidget);
     });
   });
 
@@ -227,27 +206,24 @@ void main() {
       );
       await _show(t, _chip('e1'));
       expect(_pencil(_chip('e1')), findsOneWidget);
+      await _show(t, _chip('i1'));
+      expect(_pencil(_chip('i1')), findsNothing);
+      await t.tap(_editIncome);
+      await t.pumpAndSettle();
       expect(_pencil(_chip('i1')), findsOneWidget);
     });
 
-    testWidgets('the two edit modes are independent', (t) async {
+    testWidgets('Done leaves edit mode', (t) async {
       await _pump(t, const AccountsScreen(), _repo());
-      await t.tap(_editAccounts);
+      await t.tap(_editCategories);
       await t.pumpAndSettle();
-      await _show(t, _chip('e1'));
-      expect(_pencil(_chip('e1')), findsNothing); // categories still read-only
+      await t.tap(_editCategories);
+      await t.pumpAndSettle();
+      expect(_pencil(_chip('e1')), findsNothing);
       expect(
         find.descendant(of: _editCategories, matching: find.text('Edit')),
         findsOneWidget,
       );
-      await t.tap(_editCategories);
-      await t.pumpAndSettle();
-      expect(
-        find.descendant(of: _editAccounts, matching: find.text('Done')),
-        findsOneWidget,
-      ); // still on
-      await _show(t, _chip('e1'));
-      expect(_pencil(_chip('e1')), findsOneWidget);
     });
 
     testWidgets('in edit mode a tap opens the editor with the name filled in', (
@@ -362,17 +338,34 @@ void main() {
           repo,
           size: const Size(360, 640),
         );
-        await t.tap(_editAccounts);
-        await t.pumpAndSettle();
+        await _show(t, _editCategories);
         await t.tap(_editCategories);
+        await t.pumpAndSettle();
+        await _show(t, _editIncome);
+        await t.tap(_editIncome);
         await t.pumpAndSettle();
         expect(t.takeException(), isNull);
         final last = repo.categories.where((c) => c.id.startsWith('x')).last;
-        await _show(t, _chip(last.id));
+        await t.scrollUntilVisible(
+          _chip(last.id),
+          -200,
+          scrollable: _scrollable(),
+        );
         expect(t.getRect(_chip(last.id)).right, lessThanOrEqualTo(360));
         expect(t.takeException(), isNull);
       },
     );
+
+    testWidgets('the More page picks and remembers a colour theme', (t) async {
+      await _pump(t, const MoreScreen(), _repo());
+      final plum = find.byKey(const Key('palette-plum'));
+      await t.scrollUntilVisible(plum, 200, scrollable: _scrollable());
+      expect(t.widget<ChoiceChip>(plum).selected, isFalse);
+      await t.tap(plum);
+      await t.pumpAndSettle();
+      expect(t.widget<ChoiceChip>(plum).selected, isTrue);
+      expect((await Settings.load()).palette, 'plum');
+    });
 
     testWidgets('the More page no longer has a Categories row', (t) async {
       await _pump(t, const MoreScreen(), _repo());

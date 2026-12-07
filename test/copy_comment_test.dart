@@ -106,6 +106,11 @@ Future<void> _toNote(WidgetTester t, [String amount = '5']) async {
   await t.pumpAndSettle();
 }
 
+Future<void> _openComment(WidgetTester t) async {
+  await t.tap(find.byKey(const Key('comment-button')));
+  await t.pumpAndSettle();
+}
+
 Future<void> _save(WidgetTester t) async {
   await t.tap(find.text('Save'));
   await t.pumpAndSettle();
@@ -203,28 +208,30 @@ void main() {
 
   // ------------------------------------------------------- the comment box
   group('Comment box on the Add page', () {
-    testWidgets(
-      'is a visible box with a hint, up to three lines, below the note',
-      (t) async {
-        await _pump(t, const Size(393, 851));
-        expect(_commentField, findsNothing); // the keypad is showing first
-        await _toNote(t);
-        expect(_commentField, findsOneWidget);
-        expect(find.text('Add a comment (optional)'), findsOneWidget);
-        final f = t.widget<TextField>(_commentField);
-        expect(f.minLines, 1);
-        expect(f.maxLines, 3);
-        expect(f.keyboardType, TextInputType.multiline);
-        expect(
-          t.getRect(_commentField).top,
-          greaterThan(t.getRect(_noteField).bottom),
-        );
-        expect(
-          t.getRect(find.text('Save')).top,
-          greaterThan(t.getRect(_commentField).bottom),
-        );
-      },
-    );
+    testWidgets('the comment button opens a box with a hint, below the note', (
+      t,
+    ) async {
+      await _pump(t, const Size(393, 851));
+      expect(_commentField, findsNothing); // the keypad is showing first
+      await _toNote(t);
+      expect(_commentField, findsNothing); // only on request
+      await _openComment(t);
+      expect(_commentField, findsOneWidget);
+      expect(t.widget<TextField>(_commentField).focusNode!.hasFocus, isTrue);
+      expect(find.text('Add a comment (optional)'), findsOneWidget);
+      final f = t.widget<TextField>(_commentField);
+      expect(f.minLines, 1);
+      expect(f.maxLines, 3);
+      expect(f.keyboardType, TextInputType.multiline);
+      expect(
+        t.getRect(_commentField).top,
+        greaterThan(t.getRect(_noteField).bottom),
+      );
+      expect(
+        t.getRect(find.text('Save')).top,
+        greaterThan(t.getRect(_commentField).bottom),
+      );
+    });
 
     testWidgets(
       'what you type is saved with the entry, trimmed, apart from the note',
@@ -232,6 +239,7 @@ void main() {
         final repo = await _pump(t, const Size(393, 851));
         await _toNote(t, '120');
         await t.enterText(_noteField, 'Lunch');
+        await _openComment(t);
         await t.enterText(
           _commentField,
           '  with Asha, she pays back on Friday  ',
@@ -254,6 +262,7 @@ void main() {
     testWidgets('a multi-line comment is kept as typed', (t) async {
       final repo = await _pump(t, const Size(393, 851));
       await _toNote(t, '30');
+      await _openComment(t);
       await t.enterText(_commentField, 'first line\nsecond line\nthird line');
       await t.pumpAndSettle();
       expect(t.takeException(), isNull);
@@ -297,8 +306,7 @@ void main() {
       (t) async {
         await _pump(t, const Size(360, 640));
         await _toNote(t);
-        await t.tap(_commentField);
-        await t.pumpAndSettle();
+        await _openComment(t);
         t.view.viewInsets = const FakeViewPadding(bottom: 300);
         await t.pumpAndSettle();
         expect(t.takeException(), isNull);
@@ -326,6 +334,7 @@ void main() {
       ) async {
         await _pump(t, p.$2, top: p.$3, bottom: p.$4);
         await _toNote(t);
+        await _openComment(t);
         await t.enterText(_commentField, 'one\ntwo\nthree');
         await t.pumpAndSettle();
         expect(t.takeException(), isNull);

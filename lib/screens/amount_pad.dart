@@ -43,14 +43,11 @@ class AmountPad extends StatelessWidget {
     VoidCallback? onLongPress,
     Color? color,
   }) {
-    final cs = Theme.of(context).colorScheme;
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.all(3),
         child: Material(
-          color: onTap == null && child == null
-              ? Colors.transparent
-              : (color ?? cs.surfaceContainerHighest),
+          color: color ?? Colors.transparent, // digits sit on the card
           borderRadius: BorderRadius.circular(12),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -75,14 +72,14 @@ class AmountPad extends StatelessWidget {
     return _key(
       context,
       id: id,
-      color: operator ? cs.secondaryContainer : null,
+      color: operator ? cs.surface : null,
       onTap: () => onKey(sends ?? shown),
       child: Text(
         shown,
         style: TextStyle(
           fontSize: 22,
           fontWeight: FontWeight.w500,
-          color: operator ? cs.onSecondaryContainer : cs.onSurface,
+          color: operator ? cs.primary : cs.onSurface,
         ),
       ),
     );
@@ -98,7 +95,11 @@ class AmountPad extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Container(
       width: double.infinity,
-      color: cs.surfaceContainer,
+      decoration: BoxDecoration(
+        color: cs.surfaceContainer,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 18)],
+      ),
       padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -132,14 +133,14 @@ class AmountPad extends StatelessWidget {
               _key(
                 context,
                 id: 'eq',
-                color: cs.secondaryContainer,
+                color: cs.surface,
                 onTap: onEquals,
                 child: Text(
                   '=',
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w500,
-                    color: cs.onSecondaryContainer,
+                    color: cs.primary,
                   ),
                 ),
               ),
@@ -151,9 +152,10 @@ class AmountPad extends StatelessWidget {
             _key(
               context,
               id: 'back',
+              color: cs.surface,
               onTap: () => onKey('⌫'),
               onLongPress: () => onKey('C'),
-              child: Icon(Icons.backspace_outlined, color: cs.onSurface),
+              child: Icon(Icons.backspace_outlined, color: cs.primary),
             ),
           ]),
           _row([
@@ -169,13 +171,11 @@ class AmountPad extends StatelessWidget {
             _key(
               context,
               id: 'calc',
-              color: calculator ? cs.primaryContainer : cs.secondaryContainer,
+              color: calculator ? cs.primaryContainer : cs.surface,
               onTap: onToggleCalculator,
               child: Icon(
                 Icons.calculate_outlined,
-                color: calculator
-                    ? cs.onPrimaryContainer
-                    : cs.onSecondaryContainer,
+                color: calculator ? cs.onPrimaryContainer : cs.primary,
               ),
             ),
           ]),
@@ -184,7 +184,7 @@ class AmountPad extends StatelessWidget {
                 ? _key(
                     context,
                     id: 'gst',
-                    color: cs.secondaryContainer,
+                    color: cs.surface,
                     onTap: onGst,
                     onLongPress: onGstRate,
                     child: FittedBox(
@@ -197,7 +197,7 @@ class AmountPad extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: cs.onSecondaryContainer,
+                              color: cs.primary,
                             ),
                           ),
                           // subtle hint that a long press switches the rate
@@ -205,9 +205,7 @@ class AmountPad extends StatelessWidget {
                             Icons.unfold_more,
                             key: const Key('pad-gst-hint'),
                             size: 14,
-                            color: cs.onSecondaryContainer.withValues(
-                              alpha: 0.75,
-                            ),
+                            color: cs.primary.withValues(alpha: 0.75),
                           ),
                         ],
                       ),

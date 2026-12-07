@@ -57,14 +57,15 @@ class _HomeScreenState extends State<HomeScreen> {
         body: SafeArea(
           child: IndexedStack(index: _tab, children: _pages),
         ),
-        floatingActionButton: _tab <= 2
-            ? FloatingActionButton.extended(
+        // not on Accounts: it has its own Add buttons
+        floatingActionButton: _tab <= 1
+            ? FloatingActionButton(
+                tooltip: 'Add transaction',
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(builder: (_) => const TxEditScreen()),
                 ),
-                icon: const Icon(Icons.add),
-                label: const Text('Add'),
+                child: const Icon(Icons.add),
               )
             : null,
         bottomNavigationBar: NavigationBar(
@@ -85,8 +86,8 @@ class _HomeScreenState extends State<HomeScreen> {
               label: 'Reports',
             ),
             const NavigationDestination(
-              icon: Icon(Icons.dashboard_customize),
-              label: 'Manage',
+              icon: Icon(Icons.account_balance_wallet),
+              label: 'Accounts',
             ),
             NavigationDestination(
               icon: Badge(
