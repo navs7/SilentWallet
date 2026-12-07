@@ -153,6 +153,7 @@ Future<void> showAccountEditor(BuildContext context, Account? existing) async {
   var type = existing?.type ?? 'Bank';
   var archived = existing?.archived ?? false;
   var isDefault = existing?.isDefault ?? false;
+  String? openingError;
   await showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -194,9 +195,10 @@ Future<void> showAccountEditor(BuildContext context, Account? existing) async {
                 decimal: true,
                 signed: true,
               ),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Opening balance',
                 prefixText: '₹ ',
+                errorText: openingError,
               ),
             ),
             SwitchListTile(
@@ -239,18 +241,18 @@ Future<void> showAccountEditor(BuildContext context, Account? existing) async {
                   onPressed: () async {
                     final n = name.text.trim();
                     if (n.isEmpty) return;
-                    final ob =
-                        (double.tryParse(
-                              opening.text.replaceAll(',', '').trim(),
-                            ) ??
-                            0) *
-                        100;
+                    final ob = parseBalance(opening.text);
+                    if (ob == null) {
+                      // shown on the field: a toast would hide behind the sheet
+                      set(() => openingError = 'Enter a valid amount.');
+                      return;
+                    }
                     await repo.saveAccount(
                       Account(
                         id: existing?.id ?? newId(),
                         name: n,
                         type: type,
-                        openingBalance: ob.round(),
+                        openingBalance: ob,
                         archived: archived,
                         isDefault: isDefault && !archived,
                       ),

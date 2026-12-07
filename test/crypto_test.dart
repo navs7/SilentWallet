@@ -55,10 +55,18 @@ void main() {
       expect(await decryptBackup(enc, 'correct horse'), payload);
     });
 
-    test('starts with the SWB1 header and hides the content', () async {
+    test('starts with the SWB2 header and hides the content', () async {
       final enc = await encryptBackup(payload, 'pw123456');
-      expect(enc.sublist(0, 4), [0x53, 0x57, 0x42, 0x31]);
+      expect(enc.sublist(0, 4), [0x53, 0x57, 0x42, 0x32]);
       expect(String.fromCharCodes(enc).contains('accounts'), isFalse);
+    });
+
+    test('an SWB1 file made by version 1.0.21 still opens', () async {
+      final old = base64.decode(
+        'U1dCMRIzQzTpy1KBEbLeQGdfr45bKCK7fs6+Lq4wRdu288+zetljMXtTrJTevk8j'
+        'f6aYKaa5z0XCRQ==',
+      );
+      expect(utf8.decode(await decryptBackup(old, 'abc123')), 'old backup');
     });
 
     test('wrong password gives a friendly error', () async {

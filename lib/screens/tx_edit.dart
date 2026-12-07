@@ -408,9 +408,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
     String? receipt = _receiptName;
     if (_newReceipt != null) {
       receipt = await repo.saveReceipt(_newReceipt!);
-      if (old?.receipt != null) await repo.deleteReceipt(old!.receipt!);
     } else if (_receiptRemoved) {
-      if (old?.receipt != null) await repo.deleteReceipt(old!.receipt!);
       receipt = null;
     }
     // Repeat: besides this entry, create a recurring rule that carries on
@@ -452,6 +450,10 @@ class _TxEditScreenState extends State<TxEditScreen> {
         recurringId: ruleId ?? old?.recurringId,
       ),
     );
+    // Only now: had the save failed, the entry would still need the old photo.
+    if (old?.receipt != null && old!.receipt != receipt) {
+      await repo.deleteReceipt(old.receipt!);
+    }
     // a back-dated repeat has entries due already
     if (ruleId != null) await repo.processRecurring();
     if (ruleId != null && mounted) {

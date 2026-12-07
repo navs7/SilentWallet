@@ -22,6 +22,16 @@ int? parseAmount(String s) {
   return (v * 100).round();
 }
 
+/// Opening balance in paise: empty means zero, negative is allowed. Null if the
+/// text is not an amount.
+int? parseBalance(String s) {
+  final t = s.replaceAll(',', '').trim();
+  if (t.isEmpty) return 0;
+  final v = double.tryParse(t);
+  if (v == null || !v.isFinite || v.abs() > 1e11) return null;
+  return (v * 100).round();
+}
+
 DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
 String dayLabel(DateTime d) {
@@ -116,8 +126,8 @@ Future<String?> askPassword(
           FilledButton(
             onPressed: () {
               if (confirmField) {
-                if (a.text.length < 6) {
-                  set(() => err = 'Use at least 6 characters.');
+                if (a.text.length < 8) {
+                  set(() => err = 'Use at least 8 characters.');
                   return;
                 }
                 if (a.text != b.text) {

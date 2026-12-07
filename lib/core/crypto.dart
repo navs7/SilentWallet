@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:cryptography/dart.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Keys live in the Android Keystore (via flutter_secure_storage) and never
@@ -42,15 +43,20 @@ Future<Uint8List> decryptBytes(List<int> data, List<int> key) async {
 }
 
 // ---- Password-protected backup container ----
-// "SWB1" | salt(16) | nonce(12) | ciphertext | mac(16)
-const _magic = [0x53, 0x57, 0x42, 0x31];
-const _iterations = 120000;
+// magic | salt(16) | nonce(12) | ciphertext | mac(16)
+// The magic also says how many PBKDF2 rounds made the key.
+const _magic = [0x53, 0x57, 0x42, 0x32]; // "SWB2", written now
+const _magicV1 = [0x53, 0x57, 0x42, 0x31]; // "SWB1", still readable
+const _iterations = 600000;
+const _iterationsV1 = 120000;
 
-Future<SecretKey> _deriveKey(String password, List<int> salt) {
-  final kdf = Pbkdf2(
+// Slow and memory hungry: the app calls these two inside a background isolate.
+Future<SecretKey> _deriveKey(String password, List<int> salt, int iterations) {
+  final kdf = DartPbkdf2(
     macAlgorithm: Hmac.sha256(),
-    iterations: _iterations,
+    iterations: iterations,
     bits: 256,
+    pausePeriod: Duration.zero, // no screen to keep alive in the isolate
   );
   return kdf.deriveKeyFromPassword(password: password, nonce: salt);
 }
@@ -58,9 +64,16 @@ Future<SecretKey> _deriveKey(String password, List<int> salt) {
 Future<Uint8List> encryptBackup(List<int> plain, String password) async {
   final r = Random.secure();
   final salt = List<int>.generate(16, (_) => r.nextInt(256));
-  final key = await _deriveKey(password, salt);
+  final key = await _deriveKey(password, salt, _iterations);
   final box = await _aes.encrypt(plain, secretKey: key);
-  return Uint8List.fromList([..._magic, ...salt, ...box.concatenation()]);
+  // BytesBuilder: a list spread would take several times the file's size.
+  final out = BytesBuilder(copy: false)
+    ..add(_magic)
+    ..add(salt)
+    ..add(box.nonce)
+    ..add(box.cipherText)
+    ..add(box.mac.bytes);
+  return out.takeBytes();
 }
 
 class BadBackupException implements Exception {
@@ -71,15 +84,28 @@ class BadBackupException implements Exception {
 }
 
 Future<Uint8List> decryptBackup(List<int> data, String password) async {
-  if (data.length < 4 + 16 + 12 + 16 ||
-      !List.generate(4, (i) => data[i] == _magic[i]).every((e) => e)) {
+  bool starts(List<int> magic) =>
+      List.generate(4, (i) => data[i] == magic[i]).every((e) => e);
+  final long = data.length >= 4 + 16 + 12 + 16;
+  final iterations = !long
+      ? null
+      : starts(_magic)
+      ? _iterations
+      : starts(_magicV1)
+      ? _iterationsV1
+      : null;
+  if (iterations == null) {
     throw BadBackupException('This is not a Silent Wallet backup file.');
   }
-  final salt = data.sublist(4, 20);
-  final key = await _deriveKey(password, salt);
+  final bytes = data is Uint8List ? data : Uint8List.fromList(data);
+  final key = await _deriveKey(
+    password,
+    Uint8List.sublistView(bytes, 4, 20),
+    iterations,
+  );
   try {
     final box = SecretBox.fromConcatenation(
-      data.sublist(20),
+      Uint8List.sublistView(bytes, 20),
       nonceLength: 12,
       macLength: 16,
     );

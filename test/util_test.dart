@@ -2,6 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:silentwallet/util.dart';
 
 void main() {
+  test('parseBalance: empty is zero, junk is rejected, never silently 0', () {
+    expect(parseBalance(''), 0);
+    expect(parseBalance(' -1,250.50 '), -125050);
+    for (final bad in ['12.5.0', '-', 'abc', 'Infinity', '1e999']) {
+      expect(parseBalance(bad), isNull, reason: bad);
+    }
+  });
+
   group('parseAmount', () {
     test('converts rupees to paise', () {
       expect(parseAmount('150'), 15000);

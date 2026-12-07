@@ -36,7 +36,7 @@ An offline expense manager for Android. **Everything stays on the phone** — no
 | App lock | `local_auth` (biometric or device credential). The app re-locks when sent to the background. |
 | Screen privacy | `FLAG_SECURE` blocks screenshots and screen recording and hides the recent-apps preview. It is on by default; **More → Allow screenshots** turns it off when you need a screenshot. |
 | No silent cloud copies | `allowBackup="false"` and data-extraction rules exclude all app data from Google backup and device transfer. |
-| Backups you control | **More → Backup & restore** produces a `.swbak` file: a zip of the data and receipts, encrypted with AES-256-GCM using a key derived from your password (PBKDF2-HMAC-SHA256, 120,000 iterations, random salt). The password cannot be recovered. |
+| Backups you control | **More → Backup & restore** produces a `.swbak` file: a zip of the data and receipts, encrypted with AES-256-GCM using a key derived from your password (PBKDF2-HMAC-SHA256, 600,000 iterations, random salt; files made by older versions with 120,000 still restore). The password cannot be recovered. |
 
 **Limits:** losing the phone without a backup file means losing the data. Uninstalling or clearing app data deletes the encryption key with it. The app lock protects the UI; the encryption protects the files at rest.
 
