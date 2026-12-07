@@ -109,6 +109,20 @@ void main() {
 
     Finder tile() => find.widgetWithText(SwitchListTile, 'Allow screenshots');
 
+    testWidgets('the footer link asks Android to open the developer site', (
+      t,
+    ) async {
+      final (_, calls) = await pumpMore(t);
+      final link = find.byKey(const Key('developer-site'));
+      await t.scrollUntilVisible(link, 200);
+      await t.ensureVisible(link);
+      await t.pumpAndSettle();
+      await t.tap(link);
+      await t.pumpAndSettle();
+      expect(calls.single.method, 'openLink');
+      expect(calls.single.arguments, 'https://navs-app-studio.web.app/');
+    });
+
     testWidgets('is shown, off by default, and explains itself', (t) async {
       await pumpMore(t);
       expect(tile(), findsOneWidget);

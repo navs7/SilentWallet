@@ -10,6 +10,10 @@ An offline expense manager for Android. **Everything stays on the phone** — no
 
 - Expenses, income and transfers between accounts (Cash, Bank, Card, UPI / Wallet, …)
 - Built-in categories plus your own (custom name, icon and colour)
+- A month card on Transactions showing what is left of your income
+- Add screen with the categories as an icon grid that stays on screen while you type the note
+- Five colour themes (Green, Indigo, Charcoal, Terracotta, Plum), each with a light and dark look
+- A More tab with the last backup date up top, then Security, Reminders and Appearance settings
 - Amount keypad with a built-in calculator (+ − × ÷); transactions saved without a category go under "Other"
 - Note suggestions from your earlier notes
 - A default account that new transactions start on
@@ -17,12 +21,12 @@ An offline expense manager for Android. **Everything stays on the phone** — no
 - Recurring rules (daily / weekly / monthly / yearly) that post automatically when due
 - A repeat button on the Add page: save an entry and have it repeat daily / weekly / monthly / yearly
 - A daily reminder at 8:00 pm (on by default, changeable) that is skipped on days you have already added an entry
-- Reports for any month, year, custom date range or all time: income vs expense, category pie chart, monthly trend
+- Reports for any month, year, custom date range or all time: total, a bar for each category, income and savings, monthly trend
 - Receipt photos attached to transactions
 - A comment box on every entry (longer text, separate from the short note), searchable and included in the CSV export
 - A copy button on the edit page that starts a new entry pre-filled from an existing one
 - App lock with fingerprint / face / phone PIN
-- Password-encrypted backup and restore, with a weekly local reminder
+- Password-encrypted backup and restore, with a local reminder every week, 2 weeks or month
 - CSV export for spreadsheets
 - Currency: INR (₹)
 
@@ -30,7 +34,7 @@ An offline expense manager for Android. **Everything stays on the phone** — no
 
 | Goal | How it is done |
 |---|---|
-| Nothing leaves the device | The release build has no `INTERNET` permission (removed in `android/app/src/release/AndroidManifest.xml`), so Android blocks all network access. No analytics, crash reporting or cloud SDKs. |
+| Nothing leaves the device | The release build has no `INTERNET` permission (removed in `android/app/src/release/AndroidManifest.xml`), so Android blocks all network access. No analytics, crash reporting or cloud SDKs. The one link in the app (the developer's other apps, at the bottom of **More**) opens in your browser and carries no data. |
 | Encrypted data at rest | SQLite database encrypted with SQLCipher (AES-256). The key is random, created on first launch and stored in the Android Keystore via `flutter_secure_storage` — it is never shown or sent anywhere. |
 | Encrypted receipts | Each photo is stored as an AES-256-GCM encrypted file in the app's private folder; the picked cache copy is deleted. |
 | App lock | `local_auth` (biometric or device credential). The app re-locks when sent to the background. |
@@ -76,6 +80,7 @@ Bump `version:` in `pubspec.yaml` for every release (for example `1.0.1+2`); And
 ```
 lib/
   main.dart              app start-up, lock gate
+  theme.dart             colour themes and type scale
   util.dart              money formatting / parsing, dialogs
   core/
     crypto.dart          Keystore keys, AES-GCM helpers, backup container
@@ -83,17 +88,18 @@ lib/
     repo.dart            encrypted SQLite data layer, receipts, recurring engine
   services/              settings, app lock, local notifications, backup/CSV
   screens/               transactions, reports, accounts, categories,
-                         recurring, backup, more, onboarding, lock
-test/                    unit tests (money, recurring dates, models, encryption)
+                         recurring, backup, more, onboarding, lock;
+                         widgets.dart holds the shared cards and icon tiles
+test/                    unit and widget tests
 ```
 
 ## Fonts
 
-The app uses [Inter](https://github.com/rsms/inter), bundled in `assets/fonts` (SIL Open Font License; the licence text is in `assets/fonts/Inter-OFL.txt`), so it looks the same everywhere and needs no internet. `lib/theme.dart` holds the type scale. `flutter test tool/preview/font_preview_test.dart` renders before/after pictures into `build/preview/`.
+The app uses [Inter](https://github.com/rsms/inter), bundled in `assets/fonts` (SIL Open Font License; the licence text is in `assets/fonts/Inter-OFL.txt`), so it looks the same everywhere and needs no internet. `lib/theme.dart` holds the type scale. `flutter test tool/preview/font_preview_test.dart` renders pictures of the screens into `build/preview/`.
 
 ## Tests
 
-`flutter test` runs unit tests for money parsing/formatting, recurring-date rules (month-end and leap years), model serialisation, and the encryption and backup format (wrong password, tampering, truncated files). Database-backed behaviour (balances, recurring catch-up, full restore) and the UI/biometric flows are checked manually on a device.
+`flutter test` runs unit tests for money parsing/formatting, recurring-date rules (month-end and leap years), model serialisation, and the encryption and backup format (wrong password, tampering, truncated files), plus widget tests for the screens (layout on several phone sizes, search, editing) against a fake data layer. Database-backed behaviour (balances, recurring catch-up, full restore) and biometrics are checked manually on a device.
 
 ## Tech stack
 

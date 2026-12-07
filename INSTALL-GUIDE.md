@@ -20,36 +20,37 @@ It has no internet permission, no account, no ads and no cloud. Nothing you ente
 ## 2. First start
 
 - Choose whether to **lock the app** with your fingerprint/face/phone PIN (needs a screen lock set in Android settings).
-- Keep the **weekly backup reminder** switched on.
+- Keep the **weekly backup reminder** switched on (you can make it every 2 weeks or monthly later).
 
 ## 3. Using it
 
 | To do this | Go to |
 |---|---|
-| Add an expense, income or transfer | **Add** button (attach a receipt photo if you like) |
+| Add an expense, income or transfer | The **+** button on **Transactions** or **Reports** (attach a receipt photo if you like) |
 | See where money went | **Reports** tab |
-| Add a bank / cash / UPI account | **Manage** tab → Accounts → **Add** |
+| Add a bank / cash / UPI account | **Accounts** tab → Your accounts → **Add** |
 | Copy an entry (same amount, account, category, note) | Tap the entry, then the copy button next to the bin at the top; change anything you like and **Save** |
-| Add a longer comment to an entry | The **comment** box on the **Add** page, below the note |
+| Add a longer comment to an entry | The comment button 💬 beside **Save** |
 | Type an amount or do a quick sum | The keypad on the **Add** page: tap the calculator key for + − × ÷, or **5% GST** to add 5% on top of the amount (long-press that key to switch it to **18% GST**), then **Done** to go to the note |
 | Find a past transaction | The search icon on **Transactions**: search notes, categories, accounts or amounts, and use **Filters** for time period, account, category and amount range |
-| Choose which account new entries start on | **Manage** tab → Accounts → **Edit** → tap an account → **Default account** |
-| Make or change your own categories | **Manage** tab → Categories (**Add** a new one, or **Edit** to rename, recolour or delete) |
-| Make an entry repeat (rent, subscriptions, salary) | The repeat button 🔁 next to the receipt button on the **Add** page |
-| Automatically record rent, subscriptions, salary | **More → Recurring expenses** |
+| Choose which account new entries start on | **Accounts** tab → tap an account → **Default account** |
+| Make or change your own categories | **Accounts** tab → Expense or Income categories (**New** adds one; **Edit** lets you rename, recolour or delete) |
+| Make an entry repeat (rent, subscriptions, salary) | The repeat button 🔁 beside **Save** |
+| Change the app's colour, or switch light/dark | **More** tab → **Appearance** |
+| Automatically record rent, subscriptions, salary | **Accounts** tab → **Recurring expenses** |
 | Get a daily reminder to add entries | **More → Daily reminder** (on by default at 8:00 pm; skipped if you already added an entry that day; you can change the time or turn it off) |
 
 ## 4. ⚠ Back up regularly — this is important
 
 Because nothing is stored online, **if you lose, reset or break your phone and you have no backup file, your data is gone for good.**
 
-1. Go to **More → Backup & restore → Save encrypted backup to device**.
+1. Go to **More → Backup & restore → Save encrypted backup**.
 2. Choose a **backup password** and write it down somewhere safe. It cannot be recovered or reset.
 3. Copy the `.swbak` file to a safe place (another device, your computer, your own cloud storage). It is encrypted, so it is useless without the password.
 
 **To restore** on a new phone: install Silent Wallet, then **More → Backup & restore → Restore from backup file**, choose the `.swbak` file and enter the password. Restoring **replaces** everything currently in the app.
 
-The app reminds you once a week. Uninstalling the app or clearing its data also deletes everything, so export a backup first.
+The app reminds you once a week. To change that, go to **More → Backup & restore → Backup reminder** and pick **Weekly**, **2 weeks** or **Monthly**, or switch it off. Uninstalling the app or clearing its data also deletes everything, so export a backup first.
 
 ## 5. Privacy facts
 

@@ -14,4 +14,13 @@ class ScreenGuard {
       // No native side (tests, other platforms): nothing to do.
     }
   }
+
+  /// Opens an https address in the phone's browser. False if it could not.
+  static Future<bool> openLink(String url) async {
+    try {
+      return await _channel.invokeMethod<bool>('openLink', url) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 }

@@ -1,5 +1,8 @@
 package com.offlineexpensemgr.silentwallet
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -31,6 +34,16 @@ class MainActivity : FlutterFragmentActivity() {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
                 result.success(null)
+            } else if (call.method == "openLink") {
+                // Hands the address to the browser; this app never goes online.
+                val uri = Uri.parse(call.arguments as? String ?: "")
+                try {
+                    if (uri.scheme != "https") throw ActivityNotFoundException()
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    result.success(true)
+                } catch (e: ActivityNotFoundException) {
+                    result.success(false)
+                }
             } else {
                 result.notImplemented()
             }

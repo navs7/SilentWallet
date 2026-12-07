@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 
 import '../core/models.dart';
 import '../core/repo.dart';
+import '../theme.dart';
 import '../util.dart';
+import 'widgets.dart';
 
 class RecurringScreen extends StatelessWidget {
   const RecurringScreen({super.key});
@@ -30,37 +32,50 @@ class RecurringScreen extends StatelessWidget {
               ),
             )
           : ListView(
-              padding: const EdgeInsets.only(bottom: 96),
+              padding: const EdgeInsets.only(top: 4, bottom: 96),
               children: [
-                for (final r in repo.recurring)
-                  ListTile(
-                    leading: CircleAvatar(
-                      radius: 16,
-                      backgroundColor: Color(
-                        repo.category(r.categoryId)?.color ?? 0xFF90A4AE,
-                      ),
-                      child: Icon(
-                        repo.category(r.categoryId)?.iconData ?? Icons.repeat,
-                        color: Colors.white,
-                      ),
-                    ),
-                    title: Text(r.title),
-                    subtitle: Text(
-                      '${toBeginningOfSentenceCase(r.frequency.name)} • ${r.active ? 'next ${DateFormat('d MMM yyyy').format(r.nextDue)}' : 'paused'}',
-                    ),
-                    trailing: Text(
-                      '${r.type == TxType.income ? '+' : '-'}${money(r.amount)}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w600,
-                        color: r.type == TxType.income
-                            ? Colors.green.shade600
-                            : Colors.red.shade400,
-                      ),
-                    ),
-                    onTap: () => _edit(context, r),
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      for (final (n, r) in repo.recurring.indexed) ...[
+                        if (n > 0) const Divider(height: 1),
+                        _tile(context, repo, r),
+                      ],
+                    ],
                   ),
+                ),
               ],
             ),
+    );
+  }
+
+  /// Looks like a transaction row: only income is coloured.
+  Widget _tile(BuildContext context, Repo repo, Recurring r) {
+    final cat = repo.category(r.categoryId);
+    final income = r.type == TxType.income;
+    return ListTile(
+      key: Key('rule-${r.id}'),
+      leading: IconBox(
+        cat?.iconData ?? Icons.repeat,
+        Color(cat?.color ?? 0xFF90A4AE),
+      ),
+      title: Text(r.title),
+      subtitle: Text(
+        '${toBeginningOfSentenceCase(r.frequency.name)} • ${r.active ? 'next ${DateFormat('d MMM yyyy').format(r.nextDue)}' : 'paused'}',
+      ),
+      trailing: Text(
+        '${income ? '+' : ''}${money(r.amount, compact: true)}',
+        style: TextStyle(
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+          fontFeatures: kTabularFigures,
+          color: income
+              ? AppColors.of(context).income
+              : Theme.of(context).colorScheme.onSurface,
+        ),
+      ),
+      onTap: () => _edit(context, r),
     );
   }
 

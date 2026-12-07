@@ -16,6 +16,7 @@ import '../services/lock.dart';
 import '../services/notifications.dart';
 import '../services/settings.dart';
 import '../util.dart';
+import 'widgets.dart';
 
 class BackupScreen extends StatefulWidget {
   const BackupScreen({super.key});
@@ -46,7 +47,9 @@ class _BackupScreenState extends State<BackupScreen> {
   Future<void> _afterBackup() async {
     final s = context.read<Settings>();
     await s.markBackedUp();
-    if (s.weeklyReminder) await Notifier.scheduleBackupReminder();
+    if (s.backupReminder) {
+      await Notifier.scheduleBackupReminder(s.backupEvery.days);
+    }
   }
 
   Future<void> _export({required bool share}) async {
@@ -151,82 +154,113 @@ class _BackupScreenState extends State<BackupScreen> {
     });
   }
 
+  Future<void> _setReminder(bool v) async {
+    final s = context.read<Settings>();
+    await s.setBackupReminder(v);
+    if (v) {
+      await Notifier.requestPermission();
+      await Notifier.scheduleBackupReminder(s.backupEvery.days);
+    } else {
+      await Notifier.cancelBackupReminder();
+    }
+  }
+
+  Future<void> _setEvery(BackupEvery every) async {
+    await context.read<Settings>().setBackupEvery(every);
+    await Notifier.scheduleBackupReminder(every.days);
+  }
+
+  Widget _action(
+    IconData icon,
+    String title,
+    String subtitle,
+    VoidCallback onTap,
+  ) => ListTile(
+    leading: IconBox(icon, Theme.of(context).colorScheme.primary),
+    title: Text(title),
+    subtitle: Text(subtitle),
+    trailing: const Icon(Icons.chevron_right, size: 18),
+    onTap: _busy ? null : onTap,
+  );
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<Settings>();
-    final last = s.lastBackup;
+    final repo = context.watch<Repo>();
+    final cs = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Backup & restore')),
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.only(bottom: 24),
             children: [
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.history),
-                  title: Text(
-                    last == null
-                        ? 'You have never backed up'
-                        : 'Last backup: ${DateFormat('d MMM yyyy, h:mm a').format(last)}',
-                  ),
-                  subtitle: const Text(
-                    'Silent Wallet never uploads anything. If you lose or reset this phone, only a backup file can bring your data back.',
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
+              BackupHero(
+                last: s.lastBackup,
+                due: s.backupDue(repo.hasData),
+                button: 'Save encrypted backup',
                 onPressed: _busy ? null : () => _export(share: false),
-                icon: const Icon(Icons.save_alt),
-                label: const Padding(
-                  padding: EdgeInsets.all(10),
-                  child: Text('Save encrypted backup to device'),
-                ),
               ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : () => _export(share: true),
-                icon: const Icon(Icons.share),
-                label: const Padding(
-                  padding: EdgeInsets.all(10),
-                  child: Text('Share encrypted backup…'),
+              SettingsSection('Move your data', [
+                _action(
+                  Icons.share_outlined,
+                  'Share encrypted backup',
+                  'Send it to your computer or your own drive',
+                  () => _export(share: true),
                 ),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _import,
-                icon: const Icon(Icons.restore),
-                label: const Padding(
-                  padding: EdgeInsets.all(10),
-                  child: Text('Restore from backup file'),
+                _action(
+                  Icons.restore,
+                  'Restore from backup file',
+                  'Replaces everything now in the app',
+                  _import,
                 ),
-              ),
-              const Divider(height: 40),
-              SwitchListTile(
-                value: s.weeklyReminder,
-                title: const Text('Weekly backup reminder'),
-                subtitle: const Text(
-                  'Local notification, repeats every 7 days',
+              ]),
+              SettingsSection('Reminders', [
+                SwitchListTile(
+                  key: const Key('backup-reminder'),
+                  secondary: IconBox(
+                    Icons.notifications_active_outlined,
+                    cs.primary,
+                  ),
+                  title: const Text('Backup reminder'),
+                  subtitle: Text(
+                    s.backupReminder
+                        ? 'A local notification every ${s.backupEvery.days} days'
+                        : 'Off',
+                  ),
+                  value: s.backupReminder,
+                  onChanged: _setReminder,
                 ),
-                onChanged: (v) async {
-                  await s.setWeeklyReminder(v);
-                  if (v) {
-                    await Notifier.requestPermission();
-                    await Notifier.scheduleBackupReminder();
-                  } else {
-                    await Notifier.cancelBackupReminder();
-                  }
-                },
-              ),
-              const Divider(height: 40),
-              ListTile(
-                leading: const Icon(Icons.table_chart_outlined),
-                title: const Text('Export CSV (unencrypted)'),
-                subtitle: const Text(
-                  'For spreadsheets. Not a backup — receipts are not included.',
+                if (s.backupReminder)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: SegmentedButton<BackupEvery>(
+                      key: const Key('backup-every'),
+                      showSelectedIcon: false,
+                      segments: [
+                        for (final e in BackupEvery.values)
+                          ButtonSegment(value: e, label: Text(e.label)),
+                      ],
+                      selected: {s.backupEvery},
+                      onSelectionChanged: (v) => _setEvery(v.first),
+                    ),
+                  ),
+              ]),
+              SettingsSection('Spreadsheet', [
+                _action(
+                  Icons.table_chart_outlined,
+                  'Export CSV (unencrypted)',
+                  'Not a backup: receipts are not included',
+                  _exportCsv,
                 ),
-                onTap: _busy ? null : _exportCsv,
+              ]),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(32, 20, 32, 0),
+                child: Text(
+                  'Silent Wallet never uploads anything. If you lose or reset this phone, only a backup file can bring your data back.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                ),
               ),
             ],
           ),

@@ -476,7 +476,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
     if (ruleId != null && mounted) {
       toast(
         context,
-        'Saved. Repeats ${_repeat!.name} — manage it in More → Recurring.',
+        'Saved. Repeats ${_repeat!.name} — manage it in Accounts → Recurring.',
       );
     }
     if (mounted) Navigator.pop(context);

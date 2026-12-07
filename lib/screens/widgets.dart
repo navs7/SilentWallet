@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 import '../theme.dart';
 import '../util.dart';
@@ -230,6 +231,113 @@ class HeroStat extends StatelessWidget {
           fontSize: 16,
           fontWeight: FontWeight.w600,
           fontFeatures: kTabularFigures,
+        ),
+      ),
+    ],
+  );
+}
+
+/// Backup state, first on the page: losing the phone loses everything.
+class BackupHero extends StatelessWidget {
+  final DateTime? last;
+  final bool due;
+  final String button;
+  final VoidCallback? onPressed;
+  const BackupHero({
+    super.key,
+    required this.last,
+    required this.due,
+    required this.button,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = AppColors.of(context);
+    return HeroCard(
+      children: [
+        Row(
+          children: [
+            Icon(
+              due
+                  ? Icons.warning_amber_rounded
+                  : last == null
+                  ? Icons.backup_outlined
+                  : Icons.check_circle_outline,
+              size: 18,
+              color: colors.accent,
+            ),
+            const SizedBox(width: 6),
+            const Text(
+              'Last backup',
+              style: TextStyle(fontSize: 13, color: Colors.white70),
+            ),
+          ],
+        ),
+        Text(
+          last == null ? 'Never' : DateFormat('d MMM yyyy').format(last!),
+          style: const TextStyle(
+            fontSize: 30,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.8,
+          ),
+        ),
+        Text(
+          due
+              ? 'Your data exists only on this phone. Export an encrypted backup.'
+              : last == null
+              ? 'On a new phone? Restore your backup file first.'
+              : 'Saved at ${DateFormat('h:mm a').format(last!)}, encrypted with your password.',
+          style: const TextStyle(fontSize: 12, color: Colors.white70),
+        ),
+        const SizedBox(height: 12),
+        FilledButton(
+          key: const Key('backup-button'),
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.white,
+            foregroundColor: colors.hero,
+          ),
+          onPressed: onPressed,
+          child: Text(button),
+        ),
+      ],
+    );
+  }
+}
+
+/// A caption over one card of related settings.
+class SettingsSection extends StatelessWidget {
+  final String title;
+  final List<Widget> children;
+  final bool dividers;
+  const SettingsSection(
+    this.title,
+    this.children, {
+    super.key,
+    this.dividers = true,
+  });
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 2),
+        child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+      ),
+      Card(
+        clipBehavior: Clip.antiAlias,
+        // roomier than the app-wide compact rows: few settings, tapped rarely
+        child: ListTileTheme.merge(
+          minVerticalPadding: 10,
+          child: Column(
+            children: [
+              for (final (n, c) in children.indexed) ...[
+                if (dividers && n > 0) const Divider(height: 1),
+                c,
+              ],
+            ],
+          ),
         ),
       ),
     ],

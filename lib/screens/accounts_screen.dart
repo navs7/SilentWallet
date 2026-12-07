@@ -6,6 +6,7 @@ import '../core/repo.dart';
 import '../theme.dart';
 import '../util.dart';
 import 'categories_screen.dart';
+import 'recurring_screen.dart';
 import 'widgets.dart';
 
 class AccountsScreen extends StatefulWidget {
@@ -115,6 +116,23 @@ class _AccountsScreenState extends State<AccountsScreen> {
                     ),
                   ],
                 ],
+              ),
+            ),
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                key: const Key('recurring-row'),
+                leading: IconBox(
+                  Icons.repeat,
+                  Theme.of(context).colorScheme.primary,
+                ),
+                title: const Text('Recurring expenses'),
+                subtitle: const Text('Rent, subscriptions, salary'),
+                trailing: const Icon(Icons.chevron_right, size: 18),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const RecurringScreen()),
+                ),
               ),
             ),
             const CategoriesSection(),

@@ -5,7 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:silentwallet/core/models.dart';
 import 'package:silentwallet/core/repo.dart';
 import 'package:silentwallet/screens/accounts_screen.dart';
+import 'package:silentwallet/screens/backup_screen.dart';
 import 'package:silentwallet/screens/more_screen.dart';
+import 'package:silentwallet/screens/widgets.dart';
 import 'package:silentwallet/services/lock.dart';
 import 'package:silentwallet/services/settings.dart';
 import 'package:silentwallet/theme.dart';
@@ -327,6 +329,42 @@ void main() {
     });
   });
 
+  group('Recurring expenses', () {
+    testWidgets('open from the Accounts page and list rules like entries', (
+      t,
+    ) async {
+      final repo = _repo();
+      repo.recurring = [
+        Recurring(
+          id: 'r1',
+          title: 'Rent',
+          type: TxType.expense,
+          amount: 1500000,
+          accountId: 'a1',
+          categoryId: 'e5',
+          frequency: Frequency.monthly,
+          nextDue: DateTime(2027, 1, 1),
+          anchorDay: 1,
+        ),
+      ];
+      await _pump(t, const AccountsScreen(), repo);
+      await t.tap(find.byKey(const Key('recurring-row')));
+      await t.pumpAndSettle();
+      final rule = find.byKey(const Key('rule-r1'));
+      expect(
+        find.descendant(of: rule, matching: find.byType(IconBox)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: rule, matching: find.text('₹15,000')),
+        findsOneWidget,
+      );
+      await t.tap(rule);
+      await t.pumpAndSettle();
+      expect(find.text('Edit rule'), findsOneWidget);
+    });
+  });
+
   group('small phones and the More page', () {
     testWidgets(
       'both edit modes with many categories: no overflow, scrolls to the end',
@@ -360,11 +398,63 @@ void main() {
       await _pump(t, const MoreScreen(), _repo());
       final plum = find.byKey(const Key('palette-plum'));
       await t.scrollUntilVisible(plum, 200, scrollable: _scrollable());
-      expect(t.widget<ChoiceChip>(plum).selected, isFalse);
+      final tick = find.descendant(
+        of: plum,
+        matching: find.byIcon(Icons.check),
+      );
+      expect(tick, findsNothing);
       await t.tap(plum);
       await t.pumpAndSettle();
-      expect(t.widget<ChoiceChip>(plum).selected, isTrue);
+      expect(tick, findsOneWidget);
       expect((await Settings.load()).palette, 'plum');
+    });
+
+    testWidgets('the More page shows backup state and switches dark mode', (
+      t,
+    ) async {
+      await _pump(t, const MoreScreen(), _repo());
+      expect(find.text('Never'), findsOneWidget);
+      expect(find.byKey(const Key('backup-button')), findsOneWidget);
+      final dark = find.text('Dark');
+      await t.scrollUntilVisible(dark, 200, scrollable: _scrollable());
+      await t.tap(dark);
+      await t.pumpAndSettle();
+      expect((await Settings.load()).themeMode, ThemeMode.dark);
+    });
+
+    testWidgets('the More page warns when data has no backup', (t) async {
+      final repo = _repo()..hasData = true;
+      await _pump(t, const MoreScreen(), repo);
+      expect(find.textContaining('exists only on this phone.'), findsOneWidget);
+      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+    });
+
+    testWidgets('backup reminder can be weekly, 2 weeks or monthly', (t) async {
+      await _pump(t, const BackupScreen(), _repo());
+      final settings = await Settings.load();
+      expect(settings.backupEvery, BackupEvery.weekly);
+      for (final e in [BackupEvery.monthly, BackupEvery.biweekly]) {
+        await t.ensureVisible(find.text(e.label));
+        await t.tap(find.text(e.label));
+        await t.pumpAndSettle();
+        expect(settings.backupEvery, e);
+        expect(find.textContaining('every ${e.days} days'), findsOneWidget);
+      }
+      await t.tap(find.byKey(const Key('backup-reminder')));
+      await t.pumpAndSettle();
+      expect(settings.backupReminder, isFalse);
+      expect(find.byKey(const Key('backup-every')), findsNothing);
+    });
+
+    test('a backup is due after the chosen interval', () async {
+      final tenDaysAgo = DateTime.now().subtract(const Duration(days: 10));
+      SharedPreferences.setMockInitialValues({
+        'last_backup': tenDaysAgo.millisecondsSinceEpoch,
+      });
+      final s = await Settings.load();
+      expect(s.backupDue(true), isTrue); // weekly by default
+      await s.setBackupEvery(BackupEvery.biweekly);
+      expect(s.backupDue(true), isFalse);
     });
 
     testWidgets('the More page no longer has a Categories row', (t) async {
@@ -372,7 +462,7 @@ void main() {
       expect(find.text('Categories'), findsNothing);
       expect(find.byIcon(Icons.category), findsNothing);
       // its other rows are still there
-      expect(find.text('Recurring expenses'), findsOneWidget);
+      expect(find.text('Recurring expenses'), findsNothing); // on Accounts
       expect(find.text('Backup & restore'), findsOneWidget);
     });
   });

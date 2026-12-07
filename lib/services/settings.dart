@@ -3,6 +3,17 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// How often to ask for a backup.
+enum BackupEvery {
+  weekly('Weekly', 7),
+  biweekly('2 weeks', 14),
+  monthly('Monthly', 30);
+
+  final String label;
+  final int days;
+  const BackupEvery(this.label, this.days);
+}
+
 class Settings extends ChangeNotifier {
   final SharedPreferences _p;
   Settings(this._p);
@@ -24,7 +35,10 @@ class Settings extends ChangeNotifier {
   /// Picks the order of the quirky reminder messages (random per install).
   int get reminderSeed => _p.getInt('reminder_seed') ?? 0;
   bool get reminderPermissionAsked => _p.getBool('reminder_asked') ?? false;
-  bool get weeklyReminder => _p.getBool('reminder') ?? true;
+  bool get backupReminder => _p.getBool('reminder') ?? true;
+  BackupEvery get backupEvery =>
+      BackupEvery.values.asNameMap()[_p.getString('backup_every')] ??
+      BackupEvery.weekly;
   DateTime? get lastBackup {
     final v = _p.getInt('last_backup');
     return v == null ? null : DateTime.fromMillisecondsSinceEpoch(v);
@@ -81,8 +95,13 @@ class Settings extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setWeeklyReminder(bool v) async {
+  Future<void> setBackupReminder(bool v) async {
     await _p.setBool('reminder', v);
+    notifyListeners();
+  }
+
+  Future<void> setBackupEvery(BackupEvery v) async {
+    await _p.setString('backup_every', v.name);
     notifyListeners();
   }
 
@@ -100,6 +119,7 @@ class Settings extends ChangeNotifier {
   bool backupDue(bool hasData) {
     if (!hasData) return false;
     final last = lastBackup;
-    return last == null || DateTime.now().difference(last).inDays >= 7;
+    return last == null ||
+        DateTime.now().difference(last).inDays >= backupEvery.days;
   }
 }

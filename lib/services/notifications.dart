@@ -48,20 +48,26 @@ class Notifier {
     ),
   );
 
-  /// (Re)starts the weekly countdown; first reminder fires in 7 days.
-  static Future<void> scheduleBackupReminder() async {
-    await _plugin.cancel(id: _backupId);
-    await _plugin.periodicallyShow(
-      id: _backupId,
-      title: 'Back up Silent Wallet',
-      body: 'Your data only lives on this phone. Export a backup now.',
-      repeatInterval: RepeatInterval.weekly,
-      notificationDetails: _details,
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-    );
+  /// (Re)starts the countdown; the first reminder fires [days] days from now.
+  static Future<void> scheduleBackupReminder(int days) async {
+    try {
+      await _plugin.cancel(id: _backupId);
+      await _plugin.periodicallyShowWithDuration(
+        id: _backupId,
+        title: 'Back up Silent Wallet',
+        body: 'Your data only lives on this phone. Export a backup now.',
+        repeatDurationInterval: Duration(days: days),
+        notificationDetails: _details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+    } catch (_) {} // a reminder must never fail the backup itself
   }
 
-  static Future<void> cancelBackupReminder() => _plugin.cancel(id: _backupId);
+  static Future<void> cancelBackupReminder() async {
+    try {
+      await _plugin.cancel(id: _backupId);
+    } catch (_) {}
+  }
 
   // ---- daily "add today's entries" reminder (one scheduled per day) ----
   static const _entryBase = 2000;

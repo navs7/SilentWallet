@@ -35,11 +35,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       }
     }
     await settings.setLock(enableLock);
-    await settings.setWeeklyReminder(reminder);
+    await settings.setBackupReminder(reminder);
     await settings.setDailyReminder(daily);
     if (reminder || daily) await Notifier.requestPermission();
     await settings.markReminderPermissionAsked();
-    if (reminder) await Notifier.scheduleBackupReminder();
+    if (reminder) {
+      await Notifier.scheduleBackupReminder(settings.backupEvery.days);
+    }
     await settings.setOnboarded();
   }
 
