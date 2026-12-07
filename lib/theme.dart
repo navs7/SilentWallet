@@ -65,7 +65,15 @@ ThemeData buildTheme(Brightness b) {
     inputDecorationTheme: const InputDecorationTheme(isDense: true),
     dividerTheme: const DividerThemeData(space: 12),
   );
-  return base.copyWith(textTheme: _typography(base.textTheme));
+  return base.copyWith(
+    textTheme: _typography(base.textTheme),
+    // a title style with no colour paints white, invisible on the light theme
+    appBarTheme: base.appBarTheme.copyWith(
+      titleTextStyle: base.appBarTheme.titleTextStyle!.copyWith(
+        color: base.colorScheme.onSurface,
+      ),
+    ),
+  );
 }
 
 /// Slightly smaller text overall (on top of the user's system font size).
