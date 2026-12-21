@@ -26,6 +26,15 @@ class FakeRepo extends Repo {
       .where((t) => !t.date.isBefore(from) && t.date.isBefore(to))
       .toList();
 
+  /// How many times the all-dates search ran (typing is debounced).
+  int searchCalls = 0;
+
+  @override
+  Future<List<Tx>> search(String query, {SearchFilters? filters}) {
+    searchCalls++;
+    return super.search(query, filters: filters);
+  }
+
   Map<String, int> balanceMap = {};
 
   @override

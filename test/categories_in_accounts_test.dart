@@ -97,6 +97,24 @@ void main() {
       expect(find.textContaining('Card '), findsNothing); // owes, holds none
     });
 
+    testWidgets('the shares follow the balances when the data changes', (
+      t,
+    ) async {
+      final repo = _repo();
+      repo.accounts = [
+        Account(id: 'a1', name: 'Cash', type: 'Cash'),
+        Account(id: 'a2', name: 'Bank', type: 'Bank'),
+      ];
+      repo.balanceMap = {'a1': 75000, 'a2': 25000};
+      await _pump(t, const AccountsScreen(), repo);
+      expect(find.text('Cash 75%'), findsOneWidget);
+      repo.balanceMap = {'a1': 25000, 'a2': 75000};
+      repo.notifyListeners(); // what every real write does
+      await t.pumpAndSettle();
+      expect(find.text('Cash 25%'), findsOneWidget);
+      expect(find.text('Bank 75%'), findsOneWidget);
+    });
+
     testWidgets('no money anywhere: no share bar, no crash', (t) async {
       await _pump(t, const AccountsScreen(), _repo());
       expect(t.takeException(), isNull);

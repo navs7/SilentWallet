@@ -46,7 +46,7 @@ Future<void> _back(WidgetTester t) async {
 int _tab(WidgetTester t) =>
     t.widget<PillNavBar>(find.byType(PillNavBar)).selectedIndex;
 
-Future<void> _pumpHome(WidgetTester t, {List<Tx> txs = const []}) async {
+Future<FakeRepo> _pumpHome(WidgetTester t, {List<Tx> txs = const []}) async {
   SharedPreferences.setMockInitialValues({});
   final settings = await Settings.load();
   final repo = FakeRepo(txs: txs)
@@ -74,6 +74,7 @@ Future<void> _pumpHome(WidgetTester t, {List<Tx> txs = const []}) async {
     ),
   );
   await t.pumpAndSettle();
+  return repo;
 }
 
 void main() {
@@ -378,6 +379,35 @@ void main() {
         expect(find.byType(Divider), findsNothing);
       },
     );
+  });
+
+  group('lists refresh only when the data changes', () {
+    testWidgets('a saved entry shows up in the Transactions list', (t) async {
+      final repo = await _pumpHome(t);
+      expect(find.textContaining('Brand new'), findsNothing);
+      await repo.saveTx(
+        sampleTx('n', now, note: 'Brand new', categoryId: 'e0'),
+      );
+      await t.pumpAndSettle();
+      expect(find.textContaining('Brand new'), findsOneWidget);
+    });
+
+    testWidgets('typing is searched once, after the pause', (t) async {
+      final repo = await _pumpHome(
+        t,
+        txs: [sampleTx('1', now, note: 'Zomato dinner')],
+      );
+      await t.tap(find.byTooltip('Search'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'zo');
+      await t.pump(const Duration(milliseconds: 100));
+      await t.enterText(find.byType(TextField), 'zomato');
+      expect(repo.searchCalls, 0); // still typing
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pumpAndSettle();
+      expect(repo.searchCalls, 1);
+      expect(find.textContaining('Zomato dinner'), findsOneWidget);
+    });
   });
 
   group('Reports category list', () {
