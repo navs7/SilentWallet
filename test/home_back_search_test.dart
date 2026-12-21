@@ -44,7 +44,7 @@ Future<void> _back(WidgetTester t) async {
 }
 
 int _tab(WidgetTester t) =>
-    t.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex;
+    t.widget<PillNavBar>(find.byType(PillNavBar)).selectedIndex;
 
 Future<void> _pumpHome(WidgetTester t, {List<Tx> txs = const []}) async {
   SharedPreferences.setMockInitialValues({});
@@ -391,7 +391,7 @@ void main() {
       }
       await t.tap(
         find.descendant(
-          of: find.byType(NavigationBar),
+          of: find.byType(PillNavBar),
           matching: find.text('Reports'),
         ),
       );
@@ -485,7 +485,7 @@ void main() {
 
   group('the Accounts tab', () {
     Finder navItem(String label) => find.descendant(
-      of: find.byType(NavigationBar),
+      of: find.byType(PillNavBar),
       matching: find.text(label),
     );
 
@@ -515,7 +515,7 @@ void main() {
       sampleTx('1', thisMonth, note: 'Coffee', paise: 12000, categoryId: 'e0'),
     ];
     Finder navItem(String label) => find.descendant(
-      of: find.byType(NavigationBar),
+      of: find.byType(PillNavBar),
       matching: find.text(label),
     );
 
@@ -649,12 +649,67 @@ void main() {
       await _pumpHome(t, txs: txs);
       await openSearch(t);
       await openSheet(t);
-      await pick(t, 'filter-category', 'Food & Dining');
+      await t.tap(find.byKey(const Key('filter-category')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Food & Dining'));
+      await t.tap(find.byKey(const Key('filter-category-done')));
+      await t.pumpAndSettle();
       await apply(t);
       expect(find.textContaining('Coffee'), findsOneWidget);
       expect(find.textContaining('Zomato dinner'), findsOneWidget);
       expect(find.textContaining('Weekly shop'), findsNothing);
       expect(find.text('2 results across all dates'), findsOneWidget);
+    });
+
+    testWidgets('category filter takes several ticked categories', (t) async {
+      await _pumpHome(t, txs: txs);
+      await openSearch(t);
+      await openSheet(t);
+      await t.tap(find.byKey(const Key('filter-category')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Food & Dining'));
+      await t.tap(find.text('Groceries'));
+      await t.tap(find.byKey(const Key('filter-category-done')));
+      await t.pumpAndSettle();
+      await apply(t);
+      expect(find.textContaining('Coffee'), findsOneWidget);
+      expect(find.textContaining('Weekly shop'), findsOneWidget);
+      expect(find.text('3 results across all dates'), findsOneWidget);
+    });
+
+    testWidgets('select-all icon ticks every category, again clears', (
+      t,
+    ) async {
+      await _pumpHome(t, txs: txs);
+      await openSearch(t);
+      await openSheet(t);
+      await t.tap(find.byKey(const Key('filter-category')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('filter-category-all')));
+      await t.pumpAndSettle();
+      expect(
+        t
+            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+            .every((c) => c.value == true),
+        isTrue,
+      );
+      await t.tap(find.byKey(const Key('filter-category-all')));
+      await t.pumpAndSettle();
+      expect(
+        t
+            .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+            .any((c) => c.value == true),
+        isFalse,
+      );
+    });
+
+    testWidgets('search keeps keyboard focus after the box has expanded', (
+      t,
+    ) async {
+      await _pumpHome(t, txs: txs);
+      await openSearch(t);
+      final field = t.widget<TextField>(find.byType(TextField));
+      expect(field.focusNode!.hasFocus, isTrue);
     });
 
     testWidgets('amount range (min and max)', (t) async {
@@ -899,7 +954,7 @@ void main() {
       expect(exit.calls, 0);
       await t.tap(
         find.descendant(
-          of: find.byType(NavigationBar),
+          of: find.byType(PillNavBar),
           matching: find.text('Accounts'),
         ),
       );

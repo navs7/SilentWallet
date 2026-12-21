@@ -245,10 +245,17 @@ void main() {
     });
 
     test('category', () {
-      final f = SearchFilters(categoryId: 'e1');
+      final f = SearchFilters(categoryIds: {'e1'});
       expect(f.matches(tx('1', DateTime(2026), 1, cat: 'e1')), isTrue);
       expect(f.matches(tx('2', DateTime(2026), 1, cat: 'e2')), isFalse);
       expect(f.matches(tx('3', DateTime(2026), 1)), isFalse); // uncategorized
+    });
+
+    test('several categories match any of them', () {
+      final f = SearchFilters(categoryIds: {'e1', 'e2'});
+      expect(f.matches(tx('1', DateTime(2026), 1, cat: 'e1')), isTrue);
+      expect(f.matches(tx('2', DateTime(2026), 1, cat: 'e2')), isTrue);
+      expect(f.matches(tx('3', DateTime(2026), 1, cat: 'e3')), isFalse);
     });
 
     test('amount range is inclusive; min only, max only, both', () {
@@ -279,7 +286,7 @@ void main() {
         from: DateTime(2026, 3, 1),
         to: DateTime(2026, 4, 1),
         accountId: 'a1',
-        categoryId: 'e1',
+        categoryIds: {'e1'},
         minPaise: 1000,
         maxPaise: 9000,
       );

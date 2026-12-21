@@ -218,25 +218,6 @@ ThemeData buildTheme(Brightness b, [String palette = kDefaultPalette]) {
       backgroundColor: scheme.primary,
       foregroundColor: scheme.onPrimary,
     ),
-    navigationBarTheme: NavigationBarThemeData(
-      height: 58,
-      backgroundColor: scheme.surfaceContainer,
-      indicatorColor: scheme.primaryContainer,
-      iconTheme: WidgetStateProperty.resolveWith(
-        (s) => IconThemeData(
-          color: s.contains(WidgetState.selected)
-              ? scheme.primary
-              : scheme.onSurfaceVariant,
-        ),
-      ),
-      labelTextStyle: WidgetStateProperty.all(
-        const TextStyle(
-          fontFamily: kFontFamily,
-          fontSize: 11,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-    ),
     inputDecorationTheme: const InputDecorationTheme(isDense: true),
     dividerTheme: const DividerThemeData(space: 12),
   );

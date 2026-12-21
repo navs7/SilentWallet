@@ -19,12 +19,19 @@ class TxListScreen extends StatefulWidget {
   State<TxListScreen> createState() => _TxListScreenState();
 }
 
-class _TxListScreenState extends State<TxListScreen> {
+class _TxListScreenState extends State<TxListScreen>
+    with SingleTickerProviderStateMixin {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   String _search = '';
   final _ctl = TextEditingController();
   final _focus = FocusNode();
   SearchFilters _filters = SearchFilters();
+  // 0 = search button only, 1 = search box fills the header row.
+  late final AnimationController _expand = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+    value: widget.searchOpen.value ? 1 : 0,
+  );
 
   bool get _searching => widget.searchOpen.value;
 
@@ -37,6 +44,7 @@ class _TxListScreenState extends State<TxListScreen> {
   @override
   void dispose() {
     widget.searchOpen.removeListener(_onSearchFlag);
+    _expand.dispose();
     _ctl.dispose();
     _focus.dispose();
     super.dispose();
@@ -44,6 +52,7 @@ class _TxListScreenState extends State<TxListScreen> {
 
   void _onSearchFlag() {
     if (!mounted) return;
+    widget.searchOpen.value ? _expand.forward() : _expand.reverse();
     setState(() {
       if (!widget.searchOpen.value) {
         _search = '';
@@ -62,6 +71,124 @@ class _TxListScreenState extends State<TxListScreen> {
     final r = await showSearchFilterSheet(context, _filters);
     if (r != null && mounted) setState(() => _filters = r);
   }
+
+  /// Month row with the search button at its right. Searching grows the box
+  /// out of that button over the row: the row underneath is never re-laid out.
+  Widget _header(DateRange range) {
+    return SizedBox(
+      height: 48,
+      child: AnimatedBuilder(
+        animation: _expand,
+        builder: (context, _) {
+          final t = Curves.easeInOutCubic.transform(_expand.value);
+          return LayoutBuilder(
+            builder: (context, box) {
+              final full = box.maxWidth;
+              return Stack(
+                children: [
+                  // Keys: when the month row is dropped at t == 1 the panel must
+                  // keep its element, or the text box loses focus (keyboard shuts).
+                  if (t < 1)
+                    Positioned.fill(
+                      key: const ValueKey('month-row'),
+                      child: IgnorePointer(
+                        ignoring: t > 0,
+                        child: Opacity(
+                          opacity: 1 - t,
+                          child: _monthRow(range, showSearch: t == 0),
+                        ),
+                      ),
+                    ),
+                  if (t > 0)
+                    Positioned.fill(
+                      key: const ValueKey('search-panel'),
+                      child: ClipRect(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          widthFactor: (48 + (full - 48) * t) / full,
+                          child: SizedBox(
+                            width: full,
+                            child: Opacity(
+                              opacity: t,
+                              child: ColoredBox(
+                                color: Theme.of(context)
+                                    .scaffoldBackgroundColor,
+                                child: _searchRow(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _monthRow(DateRange range, {required bool showSearch}) => Row(
+    children: [
+      IconButton(
+        onPressed: () => _shift(-1),
+        icon: const Icon(Icons.chevron_left),
+      ),
+      Flexible(
+        child: Text(
+          range.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+      ),
+      IconButton(
+        onPressed: () => _shift(1),
+        icon: const Icon(Icons.chevron_right),
+      ),
+      const Spacer(),
+      if (showSearch)
+        IconButton(
+          tooltip: 'Search',
+          onPressed: () => widget.searchOpen.value = true,
+          icon: const Icon(Icons.search),
+        )
+      else
+        const SizedBox(width: 48),
+    ],
+  );
+
+  Widget _searchRow() => Row(
+    children: [
+      Expanded(
+        child: TextField(
+          controller: _ctl,
+          focusNode: _focus,
+          autofocus: true,
+          textInputAction: TextInputAction.search,
+          decoration: const InputDecoration(
+            hintText: 'Search notes, categories, accounts, amounts',
+            prefixIcon: Icon(Icons.search),
+          ),
+          onChanged: (v) => setState(() => _search = v),
+        ),
+      ),
+      IconButton(
+        tooltip: 'Filters',
+        onPressed: _openFilters,
+        icon: Badge(
+          isLabelVisible: _filters.isActive,
+          child: const Icon(Icons.tune),
+        ),
+      ),
+      IconButton(
+        tooltip: 'Close search',
+        onPressed: () => widget.searchOpen.value = false,
+        icon: const Icon(Icons.close),
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -95,63 +222,7 @@ class _TxListScreenState extends State<TxListScreen> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                child: _searching
-                    ? Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _ctl,
-                              focusNode: _focus,
-                              autofocus: true,
-                              textInputAction: TextInputAction.search,
-                              decoration: const InputDecoration(
-                                hintText: 'Search notes, categories, accounts, amounts',
-                                prefixIcon: Icon(Icons.search),
-                              ),
-                              onChanged: (v) => setState(() => _search = v),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Filters',
-                            onPressed: _openFilters,
-                            icon: Badge(
-                              isLabelVisible: _filters.isActive,
-                              child: const Icon(Icons.tune),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Close search',
-                            onPressed: () => widget.searchOpen.value = false,
-                            icon: const Icon(Icons.close),
-                          ),
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          IconButton(
-                            onPressed: () => _shift(-1),
-                            icon: const Icon(Icons.chevron_left),
-                          ),
-                          Flexible(
-                            child: Text(
-                              range.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => _shift(1),
-                            icon: const Icon(Icons.chevron_right),
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            tooltip: 'Search',
-                            onPressed: () => widget.searchOpen.value = true,
-                            icon: const Icon(Icons.search),
-                          ),
-                        ],
-                      ),
+                child: _header(range),
               ),
             ),
             if (_searching && _filters.isActive)

@@ -10,6 +10,7 @@ import '../services/settings.dart';
 import '../theme.dart';
 import '../util.dart';
 import 'backup_screen.dart';
+import 'color_surge.dart';
 import 'widgets.dart';
 
 const kDeveloperSite = 'https://navs-app-studio.web.app/';
@@ -156,7 +157,22 @@ class MoreScreen extends StatelessWidget {
                 ),
               ],
               selected: {s.themeMode},
-              onSelectionChanged: (m) => s.setTheme(m.first),
+              onSelectionChanged: (m) {
+                final dark = switch (m.first) {
+                  ThemeMode.dark => true,
+                  ThemeMode.light => false,
+                  ThemeMode.system =>
+                    MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+                };
+                colorSurge(
+                  context,
+                  buildTheme(
+                    dark ? Brightness.dark : Brightness.light,
+                    s.palette,
+                  ).colorScheme.surface,
+                );
+                s.setTheme(m.first);
+              },
             ),
           ),
           Padding(
@@ -238,7 +254,10 @@ class _Swatch extends StatelessWidget {
       selected: selected,
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
+        onTap: () {
+          colorSurge(context, color);
+          onTap();
+        },
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(

@@ -103,6 +103,22 @@ class _FilterSheetState extends State<_FilterSheet> {
     return (v == null || v < 0) ? null : (v * 100).round();
   }
 
+  String _categoryLabel() {
+    final repo = context.read<Repo>();
+    final names = [
+      for (final id in f.categoryIds) repo.category(id)?.name ?? 'Category',
+    ];
+    return names.isEmpty ? 'Any category' : names.join(', ');
+  }
+
+  Future<void> _pickCategories(List<Category> cats) async {
+    final r = await showDialog<Set<String>>(
+      context: context,
+      builder: (_) => _CategoryDialog(cats: cats, selected: f.categoryIds),
+    );
+    if (r != null) setState(() => f.categoryIds = r);
+  }
+
   void _apply() {
     var lo = _paise(_min.text);
     var hi = _paise(_max.text);
@@ -208,29 +224,22 @@ class _FilterSheetState extends State<_FilterSheet> {
               onChanged: (v) => f.accountId = v,
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<String?>(
+            InkWell(
               key: const Key('filter-category'),
-              initialValue: f.categoryId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Category',
-                border: OutlineInputBorder(),
-              ),
-              items: [
-                const DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text('Any category'),
+              borderRadius: BorderRadius.circular(4),
+              onTap: () => _pickCategories(cats),
+              child: InputDecorator(
+                decoration: const InputDecoration(
+                  labelText: 'Category',
+                  border: OutlineInputBorder(),
+                  suffixIcon: Icon(Icons.arrow_drop_down),
                 ),
-                for (final c in cats)
-                  DropdownMenuItem<String?>(
-                    value: c.id,
-                    child: Text(
-                      c.kind == TxType.income ? '${c.name} (income)' : c.name,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-              ],
-              onChanged: (v) => f.categoryId = v,
+                child: Text(
+                  _categoryLabel(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             Text('Amount', style: Theme.of(context).textTheme.labelLarge),
@@ -288,6 +297,74 @@ class _FilterSheetState extends State<_FilterSheet> {
   }
 }
 
+/// Tick any number of categories; an empty selection means every category.
+class _CategoryDialog extends StatefulWidget {
+  final List<Category> cats;
+  final Set<String> selected;
+  const _CategoryDialog({required this.cats, required this.selected});
+  @override
+  State<_CategoryDialog> createState() => _CategoryDialogState();
+}
+
+class _CategoryDialogState extends State<_CategoryDialog> {
+  late final Set<String> _sel = {...widget.selected};
+
+  bool get _all => _sel.length == widget.cats.length;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Categories'),
+    contentPadding: const EdgeInsets.only(top: 12),
+    content: SizedBox(
+      width: double.maxFinite,
+      child: ListView(
+        shrinkWrap: true,
+        children: [
+          CheckboxListTile(
+            key: const Key('filter-category-all'),
+            dense: true,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text(
+              'Select all',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            tristate: true,
+            value: _all ? true : (_sel.isEmpty ? false : null),
+            onChanged: (_) => setState(() {
+              if (_all) {
+                _sel.clear();
+              } else {
+                _sel.addAll(widget.cats.map((c) => c.id));
+              }
+            }),
+          ),
+          const Divider(height: 1),
+          for (final c in widget.cats)
+            CheckboxListTile(
+              key: Key('filter-category-${c.id}'),
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(
+                c.kind == TxType.income ? '${c.name} (income)' : c.name,
+              ),
+              value: _sel.contains(c.id),
+              onChanged: (v) => setState(
+                () => v == true ? _sel.add(c.id) : _sel.remove(c.id),
+              ),
+            ),
+        ],
+      ),
+    ),
+    actions: [
+      FilledButton(
+        key: const Key('filter-category-done'),
+        onPressed: () => Navigator.pop(context, _sel),
+        child: const Text('Done'),
+      ),
+    ],
+  );
+}
+
 /// The active filters as removable chips, shown under the search box.
 class FilterChips extends StatelessWidget {
   final SearchFilters filters;
@@ -335,11 +412,14 @@ class FilterChips extends StatelessWidget {
               repo.account(f.accountId)?.name ?? 'Account',
               (x) => x.accountId = null,
             ),
-          if (f.categoryId != null)
+          if (f.categoryIds.isNotEmpty)
             chip(
               'category',
-              repo.category(f.categoryId)?.name ?? 'Category',
-              (x) => x.categoryId = null,
+              [
+                for (final id in f.categoryIds)
+                  repo.category(id)?.name ?? 'Category',
+              ].join(', '),
+              (x) => x.categoryIds = {},
             ),
           if (f.hasAmount)
             chip('amount', amountLabel(), (x) => x.clearAmount()),

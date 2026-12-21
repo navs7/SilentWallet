@@ -90,6 +90,8 @@ class SilentWalletApp extends StatelessWidget {
       theme: buildTheme(Brightness.light, settings.palette),
       darkTheme: buildTheme(Brightness.dark, settings.palette),
       themeMode: settings.themeMode,
+      themeAnimationDuration: const Duration(milliseconds: 600),
+      themeAnimationCurve: Curves.easeInOut,
       // The lock sits above the Navigator, so it covers pushed pages too.
       builder: (context, child) =>
           compactText(context, LockOverlay(child: child!)),

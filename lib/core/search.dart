@@ -98,7 +98,7 @@ class SearchFilters {
   String? periodKey; // 'month' | 'last' | 'year' | 'custom' (for the UI)
   String? periodLabel;
   String? accountId;
-  String? categoryId;
+  Set<String> categoryIds; // empty = any category
   int? minPaise; // inclusive
   int? maxPaise; // inclusive
 
@@ -108,16 +108,16 @@ class SearchFilters {
     this.periodKey,
     this.periodLabel,
     this.accountId,
-    this.categoryId,
+    Set<String>? categoryIds,
     this.minPaise,
     this.maxPaise,
-  });
+  }) : categoryIds = categoryIds ?? {};
 
   bool get hasPeriod => from != null && to != null;
   bool get hasAmount => minPaise != null || maxPaise != null;
 
   bool get isActive =>
-      hasPeriod || accountId != null || categoryId != null || hasAmount;
+      hasPeriod || accountId != null || categoryIds.isNotEmpty || hasAmount;
 
   SearchFilters copy() => SearchFilters(
     from: from,
@@ -125,7 +125,7 @@ class SearchFilters {
     periodKey: periodKey,
     periodLabel: periodLabel,
     accountId: accountId,
-    categoryId: categoryId,
+    categoryIds: {...categoryIds},
     minPaise: minPaise,
     maxPaise: maxPaise,
   );
@@ -148,7 +148,9 @@ class SearchFilters {
         t.toAccountId != accountId) {
       return false;
     }
-    if (categoryId != null && t.categoryId != categoryId) return false;
+    if (categoryIds.isNotEmpty && !categoryIds.contains(t.categoryId)) {
+      return false;
+    }
     if (minPaise != null && t.amount < minPaise!) return false;
     if (maxPaise != null && t.amount > maxPaise!) return false;
     return true;
