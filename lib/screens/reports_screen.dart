@@ -336,8 +336,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
       if (t.type == TxType.income) d.income += t.amount;
       if (t.type == TxType.expense) d.expense += t.amount;
       if (t.type == _kind) {
-        d.byCat[t.categoryId ?? '_none'] =
-            (d.byCat[t.categoryId ?? '_none'] ?? 0) + t.amount;
+        final k = t.categoryId ?? '_none';
+        d.byCat[k] = (d.byCat[k] ?? 0) + t.amount;
+        d.txByCat.putIfAbsent(k, () => []).add(t); // newest first
       }
     }
     if (months.length > 1) {
@@ -419,94 +420,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
               ),
               const SizedBox(height: 6),
               for (final e in entries)
-                _catRow(
-                  context,
-                  id: e.key,
+                _CatRow(
+                  key: Key('cat-row-${e.key}'),
                   category: repo.category(e.key),
                   amount: e.value,
                   share: e.value / total,
+                  txs: d.txByCat[e.key] ?? const [],
                 ),
             ],
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _catRow(
-    BuildContext context, {
-    required String id,
-    required Category? category,
-    required int amount,
-    required double share,
-  }) {
-    final cs = Theme.of(context).colorScheme;
-    final color = Color(category?.color ?? 0xFF90A4AE);
-    return Padding(
-      key: Key('cat-row-$id'),
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          IconBox(category?.iconData ?? Icons.category, color),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        category?.name ?? 'Uncategorized',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      money(amount),
-                      textAlign: TextAlign.right,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: kTabularFigures,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    Expanded(
-                      child: LinearProgressIndicator(
-                        value: share,
-                        minHeight: 5,
-                        borderRadius: BorderRadius.circular(9),
-                        color: color,
-                        backgroundColor: cs.outlineVariant,
-                      ),
-                    ),
-                    SizedBox(
-                      width: 44,
-                      child: Text(
-                        '${(share * 100).toStringAsFixed(0)}%',
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: cs.onSurfaceVariant,
-                          fontFeatures: kTabularFigures,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -630,5 +553,233 @@ class _ReportsScreenState extends State<ReportsScreen> {
 class _Data {
   int income = 0, expense = 0;
   final Map<String, int> byCat = {};
+  final Map<String, List<Tx>> txByCat = {}; // the entries behind each total
   final Map<DateTime, List<int>> trend = {}; // month -> [expense, income]
+}
+
+/// One category: tap to unfold the entries that make up its total.
+class _CatRow extends StatefulWidget {
+  final Category? category;
+  final int amount;
+  final double share;
+  final List<Tx> txs; // newest first
+  const _CatRow({
+    super.key,
+    required this.category,
+    required this.amount,
+    required this.share,
+    required this.txs,
+  });
+  @override
+  State<_CatRow> createState() => _CatRowState();
+}
+
+class _CatRowState extends State<_CatRow> {
+  static const _shown = 15; // longer lists would bury the other categories
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final color = Color(widget.category?.color ?? 0xFF90A4AE);
+    final quick = MediaQuery.disableAnimationsOf(context);
+    final dur = quick ? Duration.zero : const Duration(milliseconds: 260);
+    final name = widget.category?.name ?? 'Uncategorized';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          button: true,
+          expanded: _open,
+          label: '$name, ${money(widget.amount)}',
+          excludeSemantics: true,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  IconBox(widget.category?.iconData ?? Icons.category, color),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              money(widget.amount),
+                              textAlign: TextAlign.right,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: LinearProgressIndicator(
+                                value: widget.share,
+                                minHeight: 5,
+                                borderRadius: BorderRadius.circular(9),
+                                color: color,
+                                backgroundColor: cs.outlineVariant,
+                              ),
+                            ),
+                            SizedBox(
+                              width: 44,
+                              child: Text(
+                                '${(widget.share * 100).toStringAsFixed(0)}%',
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: cs.onSurfaceVariant,
+                                  fontFeatures: kTabularFigures,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: _open ? 0.5 : 0,
+                    duration: dur,
+                    curve: Curves.easeOutCubic,
+                    child: Icon(
+                      Icons.expand_more,
+                      size: 20,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        AnimatedSize(
+          duration: dur,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _open
+              ? _Entries(txs: widget.txs, color: color, limit: _shown)
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
+  }
+}
+
+/// The unfolded panel: a soft wash of the category colour, one line per entry.
+class _Entries extends StatelessWidget {
+  final List<Tx> txs;
+  final Color color;
+  final int limit;
+  const _Entries({required this.txs, required this.color, required this.limit});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final repo = context.read<Repo>();
+    final year = DateTime.now().year;
+    final shown = txs.take(limit).toList();
+    return Container(
+      key: const Key('cat-entries'),
+      margin: const EdgeInsets.fromLTRB(
+        46,
+        2,
+        0,
+        8,
+      ), // under the name, not the icon
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: dark ? 0.12 : 0.10),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < shown.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: cs.outlineVariant),
+            _entry(context, shown[i], repo, year),
+          ],
+          if (txs.length > limit)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 2),
+              child: Text(
+                'Latest $limit of ${txs.length}',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _entry(BuildContext context, Tx t, Repo repo, int year) {
+    final cs = Theme.of(context).colorScheme;
+    final title = t.note.trim().isEmpty ? 'No note' : t.note.trim();
+    final account = repo.account(t.accountId)?.name ?? '';
+    final date = DateFormat(t.date.year == year ? 'd MMM' : 'd MMM yy');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 52,
+            child: Text(
+              date.format(t.date),
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14),
+                ),
+                if (account.isNotEmpty)
+                  Text(
+                    account,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            money(t.amount),
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              fontFeatures: kTabularFigures,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

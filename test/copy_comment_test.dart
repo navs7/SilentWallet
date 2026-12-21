@@ -718,6 +718,7 @@ void main() {
       await t.tap(find.byTooltip('Search'));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextField), 'refund');
+      await t.pump(const Duration(milliseconds: 300)); // typing pause
       await t.pumpAndSettle();
       expect(find.byKey(const Key('tx-row-c1')), findsOneWidget);
       expect(find.byKey(const Key('tx-row-c2')), findsNothing);

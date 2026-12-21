@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -22,7 +24,11 @@ class TxListScreen extends StatefulWidget {
 class _TxListScreenState extends State<TxListScreen>
     with SingleTickerProviderStateMixin {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
-  String _search = '';
+  String _search = ''; // what is typed
+  String _query = ''; // what is searched: the typing, once it pauses
+  Timer? _pause;
+  Future<List<Tx>>? _future;
+  Object? _futureKey;
   final _ctl = TextEditingController();
   final _focus = FocusNode();
   SearchFilters _filters = SearchFilters();
@@ -44,6 +50,7 @@ class _TxListScreenState extends State<TxListScreen>
   @override
   void dispose() {
     widget.searchOpen.removeListener(_onSearchFlag);
+    _pause?.cancel();
     _expand.dispose();
     _ctl.dispose();
     _focus.dispose();
@@ -55,7 +62,8 @@ class _TxListScreenState extends State<TxListScreen>
     widget.searchOpen.value ? _expand.forward() : _expand.reverse();
     setState(() {
       if (!widget.searchOpen.value) {
-        _search = '';
+        _pause?.cancel();
+        _search = _query = '';
         _filters = SearchFilters();
         _ctl.clear();
         _focus.unfocus();
@@ -171,7 +179,14 @@ class _TxListScreenState extends State<TxListScreen>
             hintText: 'Search notes, categories, accounts, amounts',
             prefixIcon: Icon(Icons.search),
           ),
-          onChanged: (v) => setState(() => _search = v),
+          onChanged: (v) {
+            _search = v;
+            _pause?.cancel();
+            _pause = Timer(
+              const Duration(milliseconds: 250),
+              () => setState(() => _query = _search),
+            );
+          },
         ),
       ),
       IconButton(
@@ -195,12 +210,18 @@ class _TxListScreenState extends State<TxListScreen>
     final repo = context.watch<Repo>();
     final range = monthRange(_month);
     final hasQuery =
-        _searching && (_search.trim().isNotEmpty || _filters.isActive);
-    final Future<List<Tx>> future = hasQuery
-        ? repo.search(_search, filters: _filters) // every date unless filtered
-        : _searching
-        ? Future.value(const <Tx>[])
-        : repo.txBetween(range.from, range.to);
+        _searching && (_query.trim().isNotEmpty || _filters.isActive);
+    // One query per change of what is asked, not one per rebuild.
+    final key = (repo.version, _month, _searching, _query, _filters);
+    if (_futureKey != key) {
+      _futureKey = key;
+      _future = hasQuery
+          ? repo.search(_query, filters: _filters) // every date unless filtered
+          : _searching
+          ? Future.value(const <Tx>[])
+          : repo.txBetween(range.from, range.to);
+    }
+    final future = _future!;
 
     return FutureBuilder<List<Tx>>(
       future: future,

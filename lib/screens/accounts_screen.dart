@@ -16,11 +16,19 @@ class AccountsScreen extends StatefulWidget {
 }
 
 class _AccountsScreenState extends State<AccountsScreen> {
+  // Sums are read once per change, not on every rebuild.
+  Future<Map<String, int>>? _balances;
+  int _seen = -1;
+
   @override
   Widget build(BuildContext context) {
     final repo = context.watch<Repo>();
+    if (_seen != repo.version) {
+      _seen = repo.version;
+      _balances = repo.balances();
+    }
     return FutureBuilder<Map<String, int>>(
-      future: repo.balances(),
+      future: _balances,
       builder: (context, snap) {
         final bal = snap.data ?? const {};
         final total = repo.accounts

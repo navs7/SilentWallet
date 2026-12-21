@@ -110,6 +110,7 @@ void main() {
       await t.tap(find.byTooltip('Search'));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextField), 'zomato');
+      await t.pump(const Duration(milliseconds: 300)); // typing pause
       await t.pumpAndSettle();
       expect(find.textContaining('Zomato dinner'), findsOneWidget);
       expect(find.textContaining('Coffee'), findsNothing);
@@ -122,6 +123,7 @@ void main() {
       await t.pumpAndSettle();
       Future<void> search(String q) async {
         await t.enterText(find.byType(TextField), q);
+        await t.pump(const Duration(milliseconds: 300)); // typing pause
         await t.pumpAndSettle();
       }
 
@@ -151,10 +153,12 @@ void main() {
       expect(find.textContaining('Total'), findsNothing);
       // typing still works as before
       await t.enterText(find.byType(TextField), 'zomato');
+      await t.pump(const Duration(milliseconds: 300)); // typing pause
       await t.pumpAndSettle();
       expect(find.textContaining('Zomato dinner'), findsOneWidget);
       // emptying the box again clears the results and offers nothing in their place
       await t.enterText(find.byType(TextField), '');
+      await t.pump(const Duration(milliseconds: 300)); // typing pause
       await t.pumpAndSettle();
       expect(find.textContaining('Zomato dinner'), findsNothing);
       expect(find.text('Recent notes'), findsNothing);
@@ -367,6 +371,7 @@ void main() {
         await t.tap(find.byTooltip('Search'));
         await t.pumpAndSettle();
         await t.enterText(find.byType(TextField), 'coffee');
+        await t.pump(const Duration(milliseconds: 300)); // typing pause
         await t.pumpAndSettle();
         expect(row('1'), findsOneWidget);
         expect(row('2'), findsNothing);
@@ -425,6 +430,26 @@ void main() {
         t.widget<Text>(find.byKey(const Key('report-summary'))).data,
         'Income ₹0 · Saved -₹1,434.56',
       );
+    });
+
+    testWidgets('tapping a category unfolds its entries, again folds them', (
+      t,
+    ) async {
+      await openReports(t);
+      expect(find.byKey(const Key('cat-entries')), findsNothing);
+      await t.tap(row('e0'));
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('cat-entries')),
+          matching: find.text('Coffee'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Shop'), findsNothing); // only that category's entries
+      await t.tap(inRow('e0', '8%')); // the header, not the unfolded panel
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('cat-entries')), findsNothing);
     });
 
     testWidgets('biggest first, total above', (t) async {
@@ -559,6 +584,7 @@ void main() {
       await t.tap(find.byTooltip('Search'));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextField), 'coffee');
+      await t.pump(const Duration(milliseconds: 300)); // typing pause
       await t.pumpAndSettle();
       await t.tap(navItem('Transactions'));
       await t.pumpAndSettle();
@@ -819,6 +845,7 @@ void main() {
       await _pumpHome(t, txs: txs);
       await openSearch(t);
       await t.enterText(find.byType(TextField), 'zomato');
+      await t.pump(const Duration(milliseconds: 300)); // typing pause
       await t.pumpAndSettle();
       expect(find.textContaining('Zomato dinner'), findsOneWidget);
       await openSheet(t);
@@ -933,6 +960,7 @@ void main() {
       await t.tap(find.byTooltip('Search'));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextField), 'coffee');
+      await t.pump(const Duration(milliseconds: 300)); // typing pause
       await t.pumpAndSettle();
       await _back(t);
       await t.tap(find.byTooltip('Search'));

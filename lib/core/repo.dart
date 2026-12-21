@@ -31,6 +31,13 @@ class Repo extends ChangeNotifier {
     super.notifyListeners();
   }
 
+  Repo();
+
+  /// A Repo on a ready database (tests: plain SQLite, no key store).
+  Repo.withDb(this.db, Directory receipts, List<int> fileKey)
+    : _receiptDir = receipts,
+      _fileKey = fileKey;
+
   static Future<Repo> open() async {
     final r = Repo();
     final dir = await getApplicationDocumentsDirectory();
@@ -54,34 +61,37 @@ class Repo extends ChangeNotifier {
           await db.execute('ALTER TABLE transactions ADD COLUMN comment TEXT');
         }
       },
-      onCreate: (db, v) async {
-        await db.execute('''CREATE TABLE accounts(
-          id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL,
-          opening_balance INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
-          is_default INTEGER NOT NULL DEFAULT 0)''');
-        await db.execute(
-          '''CREATE TABLE categories(
-          id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL,
-          color INTEGER NOT NULL, kind TEXT NOT NULL, is_custom INTEGER NOT NULL DEFAULT 0)''',
-        );
-        await db.execute('''CREATE TABLE transactions(
-          id TEXT PRIMARY KEY, type TEXT NOT NULL, amount INTEGER NOT NULL,
-          account_id TEXT NOT NULL, to_account_id TEXT, category_id TEXT,
-          note TEXT, date INTEGER NOT NULL, receipt TEXT, recurring_id TEXT,
-          comment TEXT)''');
-        await db.execute('CREATE INDEX idx_tx_date ON transactions(date)');
-        await db.execute(
-          '''CREATE TABLE recurring(
-          id TEXT PRIMARY KEY, title TEXT NOT NULL, type TEXT NOT NULL,
-          amount INTEGER NOT NULL, account_id TEXT NOT NULL, category_id TEXT,
-          frequency TEXT NOT NULL, next_due INTEGER NOT NULL,
-          anchor_day INTEGER NOT NULL, end_date INTEGER, active INTEGER NOT NULL DEFAULT 1)''',
-        );
-        await _seed(db);
-      },
+      onCreate: (db, v) => createSchema(db),
     );
     await r.reload();
     return r;
+  }
+
+  /// The tables and the starting accounts and categories of a new database.
+  static Future<void> createSchema(Database db) async {
+    await db.execute('''CREATE TABLE accounts(
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL,
+      opening_balance INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
+      is_default INTEGER NOT NULL DEFAULT 0)''');
+    await db.execute(
+      '''CREATE TABLE categories(
+      id TEXT PRIMARY KEY, name TEXT NOT NULL, icon TEXT NOT NULL,
+      color INTEGER NOT NULL, kind TEXT NOT NULL, is_custom INTEGER NOT NULL DEFAULT 0)''',
+    );
+    await db.execute('''CREATE TABLE transactions(
+      id TEXT PRIMARY KEY, type TEXT NOT NULL, amount INTEGER NOT NULL,
+      account_id TEXT NOT NULL, to_account_id TEXT, category_id TEXT,
+      note TEXT, date INTEGER NOT NULL, receipt TEXT, recurring_id TEXT,
+      comment TEXT)''');
+    await db.execute('CREATE INDEX idx_tx_date ON transactions(date)');
+    await db.execute(
+      '''CREATE TABLE recurring(
+      id TEXT PRIMARY KEY, title TEXT NOT NULL, type TEXT NOT NULL,
+      amount INTEGER NOT NULL, account_id TEXT NOT NULL, category_id TEXT,
+      frequency TEXT NOT NULL, next_due INTEGER NOT NULL,
+      anchor_day INTEGER NOT NULL, end_date INTEGER, active INTEGER NOT NULL DEFAULT 1)''',
+    );
+    await _seed(db);
   }
 
   static Future<void> _seed(Database db) async {
@@ -383,22 +393,22 @@ class Repo extends ChangeNotifier {
   /// Balance per account (paise) = opening + income - expense +/- transfers.
   Future<Map<String, int>> balances() async {
     final bal = {for (final a in accounts) a.id: a.openingBalance};
-    for (final r in await db.query(
-      'transactions',
-      columns: ['type', 'amount', 'account_id', 'to_account_id'],
+    // the database adds up: no row of history crosses into Dart
+    for (final r in await db.rawQuery(
+      'SELECT account_id AS id, SUM(CASE type WHEN \'income\' THEN amount '
+      'WHEN \'expense\' THEN -amount WHEN \'transfer\' THEN -amount '
+      'ELSE 0 END) AS sum FROM transactions GROUP BY account_id',
     )) {
-      final amt = (r['amount'] as num).toInt();
-      final from = r['account_id'] as String;
-      final to = r['to_account_id'] as String?;
-      switch (r['type']) {
-        case 'income':
-          bal[from] = (bal[from] ?? 0) + amt;
-        case 'expense':
-          bal[from] = (bal[from] ?? 0) - amt;
-        case 'transfer':
-          bal[from] = (bal[from] ?? 0) - amt;
-          if (to != null) bal[to] = (bal[to] ?? 0) + amt;
-      }
+      final id = r['id'] as String;
+      bal[id] = (bal[id] ?? 0) + (r['sum'] as num).toInt();
+    }
+    for (final r in await db.rawQuery(
+      'SELECT to_account_id AS id, SUM(amount) AS sum FROM transactions '
+      'WHERE type = \'transfer\' AND to_account_id IS NOT NULL '
+      'GROUP BY to_account_id',
+    )) {
+      final id = r['id'] as String;
+      bal[id] = (bal[id] ?? 0) + (r['sum'] as num).toInt();
     }
     return bal;
   }
