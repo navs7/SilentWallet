@@ -464,7 +464,9 @@ class _TxEditScreenState extends State<TxEditScreen> {
         comment: _commentCtl.text.trim(),
         date: _date,
         receipt: receipt,
-        recurringId: ruleId ?? old?.recurringId,
+        // The first entry of a new repeat is the user's own, so it stays unlinked
+        // (linked entries count as automatic and do not silence the reminder).
+        recurringId: old?.recurringId,
       ),
     );
     // Only now: had the save failed, the entry would still need the old photo.

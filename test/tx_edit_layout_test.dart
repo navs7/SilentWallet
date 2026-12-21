@@ -676,7 +676,7 @@ void main() {
       final rule = repo.savedRules.single;
       final d = today();
       expect(tx.amount, 150000);
-      expect(tx.recurringId, rule.id);
+      expect(tx.recurringId, isNull);
       expect(rule.frequency, Frequency.monthly);
       expect(rule.type, TxType.expense);
       expect(rule.amount, 150000);

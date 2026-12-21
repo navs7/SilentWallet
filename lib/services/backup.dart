@@ -85,10 +85,11 @@ class BackupService {
   ) async {
     // Everything is checked before anything is written.
     final backup = await _unpack(file, password);
+    // Database first: if it fails nothing is written, so no orphan receipt files.
+    await repo.restoreAll(backup.data);
     for (final e in backup.receipts.entries) {
       await repo.writeReceiptRaw(e.key, e.value);
     }
-    await repo.restoreAll(backup.data);
   }
 
   static String backupFileName() =>

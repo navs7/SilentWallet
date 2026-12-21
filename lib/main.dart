@@ -18,7 +18,13 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = await Settings.load();
   await ScreenGuard.setSecure(!settings.allowScreenshots);
-  final repo = await Repo.open();
+  final Repo repo;
+  try {
+    repo = await Repo.open();
+  } catch (e) {
+    runApp(_StartupError('$e'));
+    return;
+  }
   await Notifier.init();
   await repo.processRecurring();
   final lock = LockController(settings);
@@ -33,6 +39,41 @@ Future<void> main() async {
         Provider<ReminderService>.value(value: reminders),
       ],
       child: const SilentWalletApp(),
+    ),
+  );
+}
+
+/// Shown when the data cannot be opened, instead of a frozen launch screen.
+class _StartupError extends StatelessWidget {
+  final String error;
+  const _StartupError(this.error);
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    home: Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Silent Wallet could not open your data.',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Close the app and try again. Do not uninstall it: that deletes '
+                'the data for good. If this keeps happening, your latest backup '
+                'file is the way back.',
+              ),
+              const SizedBox(height: 16),
+              SelectableText(error, style: const TextStyle(fontSize: 12)),
+            ],
+          ),
+        ),
+      ),
     ),
   );
 }

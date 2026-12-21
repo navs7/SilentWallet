@@ -36,10 +36,12 @@ class Repo extends ChangeNotifier {
     final dir = await getApplicationDocumentsDirectory();
     r._receiptDir = Directory(p.join(dir.path, 'receipts'));
     await r._receiptDir.create(recursive: true);
-    r._fileKey = await KeyStore.fileKey();
-    final dbKey = await KeyStore.dbKey();
+    final dbPath = p.join(dir.path, 'silentwallet.db');
+    final fresh = !await File(dbPath).exists();
+    r._fileKey = await KeyStore.fileKey(create: fresh);
+    final dbKey = await KeyStore.dbKey(create: fresh);
     r.db = await openDatabase(
-      p.join(dir.path, 'silentwallet.db'),
+      dbPath,
       password: dbKey, // SQLCipher: whole database file is AES-256 encrypted
       version: 3,
       onUpgrade: (db, oldVersion, newVersion) async {

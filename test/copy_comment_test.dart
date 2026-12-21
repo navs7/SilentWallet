@@ -599,7 +599,7 @@ void main() {
       await t.pumpAndSettle();
       await _save(t);
       expect(repo.savedRules.single.frequency, Frequency.monthly);
-      expect(repo.saved.single.recurringId, repo.savedRules.single.id);
+      expect(repo.saved.single.recurringId, isNull);
     });
 
     testWidgets(

@@ -14,9 +14,14 @@ class KeyStore {
     aOptions: AndroidOptions(resetOnError: false),
   );
 
-  static Future<String> _getOrCreate(String name) async {
+  /// [create] false: a key must already exist (the database file does), so a
+  /// missing one is an error, not a reason to make a new key that cannot open it.
+  static Future<String> _getOrCreate(String name, bool create) async {
     var v = await _storage.read(key: name);
     if (v == null) {
+      if (!create) {
+        throw StateError('The encryption key for your data is missing.');
+      }
       final r = Random.secure();
       v = base64Url.encode(List<int>.generate(32, (_) => r.nextInt(256)));
       await _storage.write(key: name, value: v);
@@ -24,9 +29,10 @@ class KeyStore {
     return v;
   }
 
-  static Future<String> dbKey() => _getOrCreate('sw_db_key');
-  static Future<List<int>> fileKey() async =>
-      base64Url.decode(await _getOrCreate('sw_file_key'));
+  static Future<String> dbKey({bool create = true}) =>
+      _getOrCreate('sw_db_key', create);
+  static Future<List<int>> fileKey({bool create = true}) async =>
+      base64Url.decode(await _getOrCreate('sw_file_key', create));
 }
 
 final _aes = AesGcm.with256bits();
