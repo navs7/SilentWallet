@@ -12,16 +12,17 @@ An offline expense manager for Android. **Everything stays on the phone** — no
 - Built-in categories plus your own (custom name, icon and colour)
 - A month card on Transactions showing what is left of your income
 - Add screen with the categories as an icon grid that stays on screen while you type the note
-- Five colour themes (Green, Indigo, Charcoal, Terracotta, Plum), each with a light and dark look
+- Five colour themes (Green, Indigo, Charcoal, Terracotta, Plum), each with a light and dark look; changing theme or colour sends a colour wash across the screen
+- Bottom tabs with a pill that glides to the selected tab; tapping a tab scrolls it back to the top
 - A More tab with the last backup date up top, then Security, Reminders and Appearance settings
 - Amount keypad with a built-in calculator (+ − × ÷); transactions saved without a category go under "Other"
 - Note suggestions from your earlier notes
 - A default account that new transactions start on
-- Search across notes, categories, accounts and amounts, with filters for time period, account, category and amount range
+- Search across notes, categories, accounts and amounts (the box grows out of the search button), with filters for time period, account, amount range and any number of categories (tick them, or Select all)
 - Recurring rules (daily / weekly / monthly / yearly) that post automatically when due
 - A repeat button on the Add page: save an entry and have it repeat daily / weekly / monthly / yearly
 - A daily reminder at 8:00 pm (on by default, changeable) that is skipped on days you have already added an entry
-- Reports for any month, year, custom date range or all time: total, a bar for each category, income and savings, monthly trend
+- Reports for any month, year, custom date range or all time: total, a bar for each category (tap one to see the entries behind it), income and savings, monthly trend
 - Receipt photos attached to transactions
 - A comment box on every entry (longer text, separate from the short note), searchable and included in the CSV export
 - A copy button on the edit page that starts a new entry pre-filled from an existing one
@@ -99,7 +100,7 @@ The app uses [Inter](https://github.com/rsms/inter), bundled in `assets/fonts` (
 
 ## Tests
 
-`flutter test` runs unit tests for money parsing/formatting, recurring-date rules (month-end and leap years), model serialisation, and the encryption and backup format (wrong password, tampering, truncated files), plus widget tests for the screens (layout on several phone sizes, search, editing) against a fake data layer. Database-backed behaviour (balances, recurring catch-up, full restore) and biometrics are checked manually on a device.
+`flutter test` runs unit tests for money parsing/formatting, recurring-date rules (month-end and leap years), model serialisation, and the encryption and backup format (wrong password, tampering, truncated files), plus widget tests for the screens (layout on several phone sizes, search, editing) against a fake data layer. `test/repo_db_test.dart` runs the real SQL (balances, old-format and failed restores, a backup round trip) on plain SQLite through `sqflite_common_ffi`. Recurring catch-up, SQLCipher and biometrics are checked manually on a device.
 
 ## Tech stack
 

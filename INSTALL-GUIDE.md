@@ -27,12 +27,12 @@ It has no internet permission, no account, no ads and no cloud. Nothing you ente
 | To do this | Go to |
 |---|---|
 | Add an expense, income or transfer | The **+** button on **Transactions** or **Reports** (attach a receipt photo if you like) |
-| See where money went | **Reports** tab |
+| See where money went | **Reports** tab; tap a category to see its entries |
 | Add a bank / cash / UPI account | **Accounts** tab → Your accounts → **Add** |
 | Copy an entry (same amount, account, category, note) | Tap the entry, then the copy button next to the bin at the top; change anything you like and **Save** |
 | Add a longer comment to an entry | The comment button 💬 beside **Save** |
 | Type an amount or do a quick sum | The keypad on the **Add** page: tap the calculator key for + − × ÷, or **5% GST** to add 5% on top of the amount (long-press that key to switch it to **18% GST**), then **Done** to go to the note |
-| Find a past transaction | The search icon on **Transactions**: search notes, categories, accounts or amounts, and use **Filters** for time period, account, category and amount range |
+| Find a past transaction | The search icon on **Transactions**: search notes, categories, accounts or amounts, and use **Filters** for time period, account, amount range and any number of categories |
 | Choose which account new entries start on | **Accounts** tab → tap an account → **Default account** |
 | Make or change your own categories | **Accounts** tab → Expense or Income categories (**New** adds one; **Edit** lets you rename, recolour or delete) |
 | Make an entry repeat (rent, subscriptions, salary) | The repeat button 🔁 beside **Save** |
