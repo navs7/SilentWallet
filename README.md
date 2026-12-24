@@ -11,7 +11,7 @@ An offline expense manager for Android. **Everything stays on the phone** — no
 - Expenses, income and transfers between accounts (Cash, Bank, Card, UPI / Wallet, …)
 - Built-in categories plus your own (custom name, icon and colour)
 - A month card on Transactions showing what is left of your income
-- Monthly budgets on a Budgets tab: overall, per category or per word in the note, with what is left, safe spend per day, a suggested limit from recent months, a note on the Add screen and a notification at 80% and 100%
+- Monthly budgets on a Budgets tab: overall, per category or per word in the note, with what is left, safe spend per day, the expenses behind each budget, a limit slider marked with the saved amount and the recent average, a note on the Add screen and a notification at 80% and 100%
 - Add screen with the categories as an icon grid that stays on screen while you type the note
 - Five colour themes (Green, Indigo, Charcoal, Terracotta, Plum), each with a light and dark look; changing theme or colour sends a colour wash across the screen
 - Bottom tabs with a pill that glides to the selected tab; tapping a tab scrolls it back to the top

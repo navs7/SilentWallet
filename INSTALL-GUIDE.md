@@ -28,7 +28,8 @@ It has no internet permission, no account, no ads and no cloud. Nothing you ente
 |---|---|
 | Add an expense, income or transfer | The **+** button on **Transactions** or **Reports** (attach a receipt photo if you like) |
 | See where money went | **Reports** tab; tap a category to see its entries |
-| Set a monthly limit | **Budgets** tab → **Add**: for everything, one category, or a word in your notes |
+| Set a monthly limit | **Budgets** tab → **Add**: for everything, one category, or a word in your notes, then drag the slider |
+| See, edit or delete a budget | **Budgets** tab: tap a row to see its expenses; **⋮** to edit or delete |
 | Add a bank / cash / UPI account | **Accounts** tab → Your accounts → **Add** |
 | Copy an entry (same amount, account, category, note) | Tap the entry, then the copy button next to the bin at the top; change anything you like and **Save** |
 | Add a longer comment to an entry | The comment button 💬 beside **Save** |

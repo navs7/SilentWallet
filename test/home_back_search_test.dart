@@ -47,6 +47,19 @@ Future<void> _back(WidgetTester t) async {
 int _tab(WidgetTester t) =>
     t.widget<PillNavBar>(find.byType(PillNavBar)).selectedIndex;
 
+/// Moves the limit slider to [paise].
+void _slide(WidgetTester t, int paise) => t
+    .widget<Slider>(find.byKey(const Key('budget-amount')))
+    .onChanged!(paise.toDouble());
+
+/// Picks [item] from a budget's 3-dot menu.
+Future<void> _menu(WidgetTester t, String id, String item) async {
+  await t.tap(find.byKey(Key('menu-$id')));
+  await t.pumpAndSettle();
+  await t.tap(find.text(item));
+  await t.pumpAndSettle();
+}
+
 Future<FakeRepo> _pumpHome(WidgetTester t, {List<Tx> txs = const []}) async {
   SharedPreferences.setMockInitialValues({});
   final settings = await Settings.load();
@@ -589,7 +602,8 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.byKey(const Key('empty-overall')));
       await t.pumpAndSettle();
-      await t.enterText(find.byKey(const Key('budget-amount')), '1000');
+      _slide(t, 100000);
+      await t.pump();
       await t.tap(find.byKey(const Key('budget-save')));
       await t.pumpAndSettle();
       expect(repo.budgets.single.isOverall, isTrue);
@@ -626,7 +640,8 @@ void main() {
       await t.tap(find.text('Note'));
       await t.pumpAndSettle();
       await t.enterText(find.byKey(const Key('budget-note')), 'swiggy');
-      await t.enterText(find.byKey(const Key('budget-amount')), '1000');
+      _slide(t, 100000);
+      await t.pump();
       await t.tap(find.byKey(const Key('budget-save')));
       await t.pumpAndSettle();
       expect(repo.budgets.single.note, 'swiggy');
@@ -634,13 +649,176 @@ void main() {
       expect(repo.budgets.single.alerted, endsWith(':80'));
       expect(find.text('₹100 left'), findsOneWidget);
       expect(find.text('₹900 of ₹1,000 · Almost used'), findsOneWidget);
-      await t.tap(find.text('swiggy'));
-      await t.pumpAndSettle();
-      await t.tap(find.byKey(const Key('budget-delete')));
+      await _menu(t, repo.budgets.single.id, 'Delete');
       await t.pumpAndSettle();
       await t.tap(find.text('Delete').last);
       await t.pumpAndSettle();
       expect(repo.budgets, isEmpty);
+    });
+
+    testWidgets('a row unfolds only its own expenses, all of them', (t) async {
+      final repo = await _pumpHome(
+        t,
+        txs: [
+          for (var i = 0; i < 20; i++)
+            sampleTx('$i', now, categoryId: 'e0', note: 'meal $i', paise: 100),
+          sampleTx('x', now, categoryId: 'e1', note: 'milk', paise: 100),
+        ],
+      );
+      await repo.saveBudget(Budget(id: 'b', categoryId: 'e0', amount: 100000));
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('cat-entries')), findsNothing);
+      await t.tap(find.byKey(const Key('expand-b')));
+      await t.pumpAndSettle();
+      expect(find.text('milk'), findsNothing);
+      expect(find.textContaining('meal '), findsNWidgets(20));
+      await t.ensureVisible(find.text('meal 19'));
+      await t.pumpAndSettle();
+      expect(find.text('meal 19').hitTestable(), findsOneWidget);
+      await t.tap(find.byKey(const Key('expand-b')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('cat-entries')), findsNothing);
+    });
+
+    testWidgets('editing keeps an odd amount until the slider is moved', (
+      t,
+    ) async {
+      final repo = await _pumpHome(t);
+      await repo.saveBudget(Budget(id: 'b', categoryId: 'e0', amount: 123450));
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      await _menu(t, 'b', 'Edit');
+      await t.tap(find.byKey(const Key('budget-save')));
+      await t.pumpAndSettle();
+      expect(repo.budgets.single.amount, 123450);
+      await _menu(t, 'b', 'Edit');
+      await t.tap(find.byKey(const Key('limit-plus')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('budget-save')));
+      await t.pumpAndSettle();
+      expect(repo.budgets.single.amount, 130000);
+    });
+
+    testWidgets('a huge saved limit opens, and large text still fits', (
+      t,
+    ) async {
+      await loadAppFonts();
+      t.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      final repo = await _pumpHome(t);
+      t.view.physicalSize = const Size(360, 780);
+      await repo.saveBudget(
+        Budget(id: 'b', categoryId: 'e0', amount: 5000000000),
+      );
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      await _menu(t, 'b', 'Edit');
+      expect(t.takeException(), isNull);
+      final slider = t.widget<Slider>(find.byKey(const Key('budget-amount')));
+      expect(slider.value, 5000000000);
+      expect(slider.max, greaterThan(slider.value));
+    });
+
+    testWidgets('dragging to the far end makes room to go higher', (t) async {
+      await _pumpHome(t);
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('empty-overall')));
+      await t.pumpAndSettle();
+      final slider = find.byKey(const Key('budget-amount'));
+      await t.drag(slider, const Offset(600, 0));
+      await t.pumpAndSettle();
+      expect(t.widget<Slider>(slider).value, 1000000);
+      expect(t.widget<Slider>(slider).max, 2000000);
+      // the thumb is now half way along the longer range
+      await t.drag(slider, const Offset(600, 0));
+      await t.pumpAndSettle();
+      expect(t.widget<Slider>(slider).value, 2000000);
+    });
+
+    testWidgets('a swipe or tap on the track leaves the limit alone', (
+      t,
+    ) async {
+      final repo = await _pumpHome(t);
+      await repo.saveBudget(Budget(id: 'b', categoryId: 'e0', amount: 123450));
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      await _menu(t, 'b', 'Edit');
+      final slider = find.byKey(const Key('budget-amount'));
+      double value() => t.widget<Slider>(slider).value;
+      final track = t.getRect(slider);
+      // on the empty track, then on the thumb: rest, then swipe up
+      for (final from in [
+        track.center,
+        Offset(track.left + 24 + (track.width - 48) * 0.12345, track.center.dy),
+      ]) {
+        final g = await t.startGesture(from);
+        await t.pump(const Duration(milliseconds: 200));
+        for (var i = 0; i < 10; i++) {
+          await g.moveBy(const Offset(0, -20));
+          await t.pump();
+        }
+        await g.up();
+        await t.pumpAndSettle();
+        expect(value(), 123450);
+        await t.tapAt(from);
+        await t.pumpAndSettle();
+        expect(value(), 123450);
+      }
+    });
+
+    testWidgets('Cancel on the delete question keeps the budget', (t) async {
+      final repo = await _pumpHome(t);
+      await repo.saveBudget(Budget(id: 'b', categoryId: 'e0', amount: 100000));
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      await _menu(t, 'b', 'Delete');
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(repo.budgets, hasLength(1));
+    });
+
+    testWidgets('the overall card has its own menu, not the card tap', (
+      t,
+    ) async {
+      final repo = await _pumpHome(t);
+      await repo.saveBudget(Budget(id: 'o', amount: 100000));
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('menu-o')));
+      await t.pumpAndSettle();
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+      expect(find.text('Edit budget'), findsNothing);
+    });
+
+    testWidgets('the recent average does not undo a moved slider', (t) async {
+      final repo = await _pumpHome(
+        t,
+        txs: [
+          sampleTx(
+            '1',
+            DateTime(now.year, now.month - 1, 10),
+            categoryId: 'e0',
+            paise: 90000,
+          ),
+        ],
+      );
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('empty-category')));
+      await t.pumpAndSettle();
+      _slide(t, 200000);
+      await t.tap(find.byKey(const Key('budget-category')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Food & Dining').last);
+      await t.pumpAndSettle();
+      expect(find.text('Recent average ₹900'), findsOneWidget);
+      await t.tap(find.byKey(const Key('budget-save')));
+      await t.pumpAndSettle();
+      expect(repo.budgets.single.amount, 200000);
     });
   });
 

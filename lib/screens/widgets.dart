@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
+import 'package:provider/provider.dart';
 
+import '../core/models.dart';
+import '../core/repo.dart';
 import '../theme.dart';
 import '../util.dart';
 
@@ -194,7 +197,8 @@ class BigMoney extends StatelessWidget {
 class HeroCard extends StatelessWidget {
   final List<Widget> children;
   final VoidCallback? onTap;
-  const HeroCard({super.key, required this.children, this.onTap});
+  final Widget? corner; // a button in the top right
+  const HeroCard({super.key, required this.children, this.onTap, this.corner});
 
   @override
   Widget build(BuildContext context) => Card(
@@ -202,18 +206,24 @@ class HeroCard extends StatelessWidget {
     margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
     clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-        child: DefaultTextStyle.merge(
-          style: const TextStyle(color: Colors.white),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: children,
+    child: Stack(
+      children: [
+        InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+            child: DefaultTextStyle.merge(
+              style: const TextStyle(color: Colors.white),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
+            ),
           ),
         ),
-      ),
+        // in line with the 3-dot buttons of the list rows below
+        if (corner != null) Positioned(top: 0, right: 4, child: corner!),
+      ],
     ),
   );
 }
@@ -347,4 +357,104 @@ class SettingsSection extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// The unfolded panel: a soft wash of the category colour, one line per entry.
+class TxEntries extends StatelessWidget {
+  final List<Tx> txs;
+  final Color color;
+  final int limit;
+  final EdgeInsets margin;
+  const TxEntries({
+    super.key,
+    required this.txs,
+    required this.color,
+    required this.limit,
+    // under the name, not the icon
+    this.margin = const EdgeInsets.fromLTRB(46, 2, 0, 8),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final repo = context.read<Repo>();
+    final year = DateTime.now().year;
+    final shown = txs.take(limit).toList();
+    return Container(
+      key: const Key('cat-entries'),
+      margin: margin,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: dark ? 0.12 : 0.10),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < shown.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: cs.outlineVariant),
+            _entry(context, shown[i], repo, year),
+          ],
+          if (txs.length > limit)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 2),
+              child: Text(
+                'Latest $limit of ${txs.length}',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _entry(BuildContext context, Tx t, Repo repo, int year) {
+    final cs = Theme.of(context).colorScheme;
+    final title = t.note.trim().isEmpty ? 'No note' : t.note.trim();
+    final account = repo.account(t.accountId)?.name ?? '';
+    final date = DateFormat(t.date.year == year ? 'd MMM' : 'd MMM yy');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 52,
+            child: Text(
+              date.format(t.date),
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14),
+                ),
+                if (account.isNotEmpty)
+                  Text(
+                    account,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            money(t.amount),
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              fontFeatures: kTabularFigures,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

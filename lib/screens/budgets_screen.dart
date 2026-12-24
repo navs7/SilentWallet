@@ -7,6 +7,7 @@ import '../core/repo.dart';
 import '../services/notifications.dart';
 import '../theme.dart';
 import '../util.dart';
+import 'limit_slider.dart';
 import 'widgets.dart';
 
 String _name(Repo repo, Budget b) => b.isOverall
@@ -114,8 +115,19 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                 child: Column(
                   children: [
                     for (final (i, (b, spent)) in others.indexed) ...[
-                      if (i > 0) const Divider(height: 1),
-                      _BudgetRow(budget: b, spent: spent, pace: pace),
+                      // keyed: rows re-sort, an open one must stay open
+                      Column(
+                        key: ValueKey(b.id),
+                        children: [
+                          if (i > 0) const Divider(height: 1),
+                          _BudgetRow(
+                            budget: b,
+                            spent: spent,
+                            pace: pace,
+                            txs: txs,
+                          ),
+                        ],
+                      ),
                     ],
                   ],
                 ),
@@ -228,6 +240,7 @@ class _BudgetCard extends StatelessWidget {
     return HeroCard(
       key: Key('budget-${budget.id}'),
       onTap: () => showBudgetEditor(context, budget),
+      corner: _BudgetMenu(budget, color: Colors.white70),
       children: [
         Row(
           children: [
@@ -246,7 +259,7 @@ class _BudgetCard extends StatelessWidget {
                   color: state,
                 ),
               ),
-            const Icon(Icons.chevron_right, size: 18, color: Colors.white70),
+            const SizedBox(width: 34), // the menu sits here
           ],
         ),
         FittedBox(
@@ -292,21 +305,70 @@ class _BudgetCard extends StatelessWidget {
   }
 }
 
-class _BudgetRow extends StatelessWidget {
+class _BudgetRow extends StatefulWidget {
   final Budget budget;
   final int spent;
   final double pace;
+  final List<Tx> txs; // this month, every budget's
   const _BudgetRow({
     required this.budget,
     required this.spent,
     required this.pace,
+    required this.txs,
   });
+  @override
+  State<_BudgetRow> createState() => _BudgetRowState();
+}
+
+class _BudgetRowState extends State<_BudgetRow> {
+  final _scroll = ScrollController();
+  bool _open = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _toggle() => setState(() => _open = !_open);
+
+  /// The expenses behind "spent", newest first, in their own scroll area.
+  Widget _entries(Color color) {
+    final txs = [
+      for (final t in widget.txs)
+        if (budgetCovers(widget.budget, t)) t,
+    ]..sort((a, b) => b.date.compareTo(a.date));
+    if (txs.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Text('No expenses this month.'),
+      );
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 280),
+      child: Scrollbar(
+        controller: _scroll,
+        child: SingleChildScrollView(
+          controller: _scroll,
+          child: TxEntries(
+            txs: txs,
+            color: color,
+            limit: txs.length,
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final repo = context.read<Repo>();
     final cs = Theme.of(context).colorScheme;
+    final budget = widget.budget;
+    final spent = widget.spent;
     final c = repo.category(budget.categoryId);
+    final color = c == null ? cs.primary : Color(c.color);
     final limit = budget.amount;
     final state = spent > limit
         ? cs.error
@@ -314,59 +376,128 @@ class _BudgetRow extends StatelessWidget {
         ? AppColors.of(context).warning
         : null;
     final warning = _warning(spent, limit);
-    return ListTile(
+    final dur = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 260);
+    return Column(
       key: Key('budget-${budget.id}'),
-      onTap: () => showBudgetEditor(context, budget),
-      minVerticalPadding: 10,
-      leading: IconBox(
-        budget.note != null ? Icons.notes : c?.iconData ?? Icons.category,
-        c == null ? cs.primary : Color(c.color),
-      ),
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // large text: the amount drops to its own line, never squeezed
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 8,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          onTap: _toggle,
+          minVerticalPadding: 10,
+          contentPadding: const EdgeInsets.only(left: 16, right: 4),
+          horizontalTitleGap: 12,
+          leading: IconBox(
+            budget.note != null ? Icons.notes : c?.iconData ?? Icons.category,
+            color,
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                _name(repo, budget),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              IconButton(
+                key: Key('expand-${budget.id}'),
+                tooltip: _open ? 'Hide expenses' : 'Show expenses',
+                visualDensity: VisualDensity.compact,
+                onPressed: _toggle,
+                icon: AnimatedRotation(
+                  turns: _open ? 0.5 : 0,
+                  duration: dur,
+                  curve: Curves.easeOutCubic,
+                  child: const Icon(Icons.expand_more),
+                ),
+              ),
+              _BudgetMenu(budget),
+            ],
+          ),
+          title: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // large text: the amount drops to its own line, never squeezed
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 8,
+                children: [
+                  Text(
+                    _name(repo, budget),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    _status(spent, limit),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: kTabularFigures,
+                      color: state,
+                    ),
+                  ),
+                ],
+              ),
+              _bar(
+                spent,
+                limit,
+                widget.pace,
+                color: state ?? cs.primary,
+                track: cs.outlineVariant,
+                mark: cs.onSurface,
               ),
               Text(
-                _status(spent, limit),
+                '${money(spent, compact: true)} of '
+                '${money(limit, compact: true)}'
+                '${warning == null ? '' : ' · $warning'}',
                 style: TextStyle(
-                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
                   fontFeatures: kTabularFigures,
-                  color: state,
+                  color: state ?? cs.onSurfaceVariant,
                 ),
               ),
             ],
           ),
-          _bar(
-            spent,
-            limit,
-            pace,
-            color: state ?? cs.primary,
-            track: cs.outlineVariant,
-            mark: cs.onSurface,
-          ),
-          Text(
-            '${money(spent, compact: true)} of '
-            '${money(limit, compact: true)}'
-            '${warning == null ? '' : ' · $warning'}',
-            style: TextStyle(
-              fontSize: 12,
-              fontFeatures: kTabularFigures,
-              color: state ?? cs.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
+        ),
+        AnimatedSize(
+          duration: dur,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _open
+              ? _entries(color)
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
     );
   }
+}
+
+/// Edit and Delete for one budget.
+class _BudgetMenu extends StatelessWidget {
+  final Budget budget;
+  final Color? color;
+  const _BudgetMenu(this.budget, {this.color});
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<String>(
+    key: Key('menu-${budget.id}'),
+    tooltip: 'Budget options',
+    icon: Icon(Icons.more_vert, color: color),
+    onSelected: (v) => v == 'edit'
+        ? showBudgetEditor(context, budget)
+        : _confirmDelete(context, budget),
+    itemBuilder: (_) => const [
+      PopupMenuItem(value: 'edit', child: Text('Edit')),
+      PopupMenuItem(value: 'delete', child: Text('Delete')),
+    ],
+  );
+}
+
+/// Asks first. True once the budget is gone.
+Future<bool> _confirmDelete(BuildContext context, Budget b) async {
+  final repo = context.read<Repo>();
+  final ok = await confirm(
+    context,
+    'Delete budget?',
+    'Your transactions stay as they are.',
+  );
+  if (ok) await repo.deleteBudget(b.id);
+  return ok;
 }
 
 Future<void> showBudgetEditor(
@@ -394,7 +525,8 @@ class _BudgetEditorState extends State<_BudgetEditor> {
   late BudgetTarget _target;
   String? _categoryId;
   final _note = TextEditingController();
-  final _amount = TextEditingController();
+  int? _picked; // the limit, once the user has moved it
+  (Object, int?)? _average; // what it was worked out for, and the result
   List<Tx> _all = [];
   bool _saving = false;
 
@@ -411,10 +543,6 @@ class _BudgetEditorState extends State<_BudgetEditor> {
         : BudgetTarget.note;
     _categoryId = b?.categoryId;
     _note.text = b?.note ?? '';
-    if (b != null) {
-      final s = (b.amount / 100).toStringAsFixed(2);
-      _amount.text = s.endsWith('.00') ? s.substring(0, s.length - 3) : s;
-    }
     context.read<Repo>().allTx().then((all) {
       if (mounted) setState(() => _all = all);
     });
@@ -423,7 +551,6 @@ class _BudgetEditorState extends State<_BudgetEditor> {
   @override
   void dispose() {
     _note.dispose();
-    _amount.dispose();
     super.dispose();
   }
 
@@ -440,10 +567,27 @@ class _BudgetEditorState extends State<_BudgetEditor> {
     );
   }
 
+  /// Recent monthly spend on the chosen target. Scans every entry, so it is
+  /// kept while the slider moves.
+  int? _suggested() {
+    final key = (_target, _categoryId, _note.text.trim(), _all);
+    if (_average?.$1 != key) {
+      final draft = _draft(0);
+      _average = (
+        key,
+        draft == null ? null : suggestLimit(draft, _all, DateTime.now()),
+      );
+    }
+    return _average!.$2;
+  }
+
+  // untouched: the saved amount, else the average, else ₹5,000
+  int get _limit =>
+      _picked ?? widget.existing?.amount ?? _suggested() ?? 500000;
+
   Future<void> _save() async {
     if (_saving) return;
-    final amount = parseAmount(_amount.text);
-    if (amount == null) return toast(context, 'Enter an amount.');
+    final amount = _limit;
     final b = _draft(amount);
     if (b == null) {
       return toast(
@@ -472,14 +616,8 @@ class _BudgetEditorState extends State<_BudgetEditor> {
   }
 
   Future<void> _delete() async {
-    final ok = await confirm(
-      context,
-      'Delete budget?',
-      'Your transactions stay as they are.',
-    );
-    if (!ok || !mounted) return;
-    await context.read<Repo>().deleteBudget(widget.existing!.id);
-    if (mounted) Navigator.pop(context);
+    final gone = await _confirmDelete(context, widget.existing!);
+    if (gone && mounted) Navigator.pop(context);
   }
 
   @override
@@ -488,10 +626,6 @@ class _BudgetEditorState extends State<_BudgetEditor> {
     final cats = repo.categories
         .where((c) => c.kind == TxType.expense)
         .toList();
-    final draft = _draft(0);
-    final suggested = draft == null
-        ? null
-        : suggestLimit(draft, _all, DateTime.now());
     return Padding(
       padding: EdgeInsets.fromLTRB(
         16,
@@ -549,28 +683,12 @@ class _BudgetEditorState extends State<_BudgetEditor> {
                 onChanged: (_) => setState(() {}),
               ),
             const SizedBox(height: 8),
-            TextField(
-              key: const Key('budget-amount'),
-              controller: _amount,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              decoration: const InputDecoration(
-                labelText: 'Limit per month',
-                prefixText: '₹ ',
-              ),
+            LimitSlider(
+              value: _limit,
+              saved: widget.existing?.amount,
+              average: _suggested(),
+              onChanged: (v) => setState(() => _picked = v),
             ),
-            if (suggested != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: ActionChip(
-                  key: const Key('budget-suggest'),
-                  label: Text(
-                    'Recent average ${money(suggested, compact: true)}',
-                  ),
-                  onPressed: () => _amount.text = '${suggested ~/ 100}',
-                ),
-              ),
             const SizedBox(height: 12),
             Row(
               children: [
