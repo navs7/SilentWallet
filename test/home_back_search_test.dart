@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -538,6 +539,111 @@ void main() {
     );
   });
 
+  group('the Budgets tab', () {
+    for (final scale in [1.0, 1.6]) {
+      testWidgets('five labels fit a narrow phone, text x$scale', (t) async {
+        await loadAppFonts();
+        t.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        await _pumpHome(t);
+        t.view.physicalSize = const Size(360, 640);
+        await t.pumpAndSettle();
+        for (final l in [
+          'Transactions',
+          'Reports',
+          'Budgets',
+          'Accounts',
+          'More',
+        ]) {
+          final label = find.descendant(
+            of: find.byType(PillNavBar),
+            matching: find.text(l),
+          );
+          expect(
+            t.renderObject<RenderParagraph>(label).didExceedMaxLines,
+            isFalse,
+          );
+          expect(t.getRect(label).width, lessThanOrEqualTo(72.5), reason: l);
+        }
+      });
+    }
+
+    testWidgets('second tab, with no Add transaction button', (t) async {
+      await _pumpHome(t);
+      expect(find.byType(FloatingActionButton), findsOneWidget);
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      expect(_tab(t), 1);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      await t.tap(find.text('Reports'));
+      await t.pumpAndSettle();
+      expect(_tab(t), 2);
+      expect(find.byType(FloatingActionButton), findsOneWidget);
+    });
+
+    testWidgets('empty page offers a monthly cap, shown on the top card', (
+      t,
+    ) async {
+      final repo = await _pumpHome(t, txs: [sampleTx('1', now, paise: 120000)]);
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('empty-overall')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const Key('budget-amount')), '1000');
+      await t.tap(find.byKey(const Key('budget-save')));
+      await t.pumpAndSettle();
+      expect(repo.budgets.single.isOverall, isTrue);
+      expect(find.text('Overall budget'), findsOneWidget);
+      expect(find.text('Over by ₹200'), findsOneWidget);
+      expect(find.text('Per day'), findsNothing);
+    });
+
+    testWidgets('the most used budget is listed first', (t) async {
+      final repo = await _pumpHome(
+        t,
+        txs: [sampleTx('1', now, categoryId: 'e1', paise: 90000)],
+      );
+      for (final id in ['e0', 'e1']) {
+        await repo.saveBudget(Budget(id: id, categoryId: id, amount: 100000));
+      }
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      expect(
+        t.getTopLeft(find.byKey(const Key('budget-e1'))).dy,
+        lessThan(t.getTopLeft(find.byKey(const Key('budget-e0'))).dy),
+      );
+    });
+
+    testWidgets('a note budget can be added, shown and deleted', (t) async {
+      final repo = await _pumpHome(
+        t,
+        txs: [sampleTx('1', now, note: 'Swiggy lunch', paise: 90000)],
+      );
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('add-budget')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Note'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const Key('budget-note')), 'swiggy');
+      await t.enterText(find.byKey(const Key('budget-amount')), '1000');
+      await t.tap(find.byKey(const Key('budget-save')));
+      await t.pumpAndSettle();
+      expect(repo.budgets.single.note, 'swiggy');
+      // already past 80%: marked, so no notification straight away
+      expect(repo.budgets.single.alerted, endsWith(':80'));
+      expect(find.text('₹100 left'), findsOneWidget);
+      expect(find.text('₹900 of ₹1,000 · Almost used'), findsOneWidget);
+      await t.tap(find.text('swiggy'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('budget-delete')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Delete').last);
+      await t.pumpAndSettle();
+      expect(repo.budgets, isEmpty);
+    });
+  });
+
   group('the Accounts tab', () {
     Finder navItem(String label) => find.descendant(
       of: find.byType(PillNavBar),
@@ -550,6 +656,7 @@ void main() {
       expect(navItem('Manage'), findsNothing);
       expect(navItem('Transactions'), findsOneWidget);
       expect(navItem('Reports'), findsOneWidget);
+      expect(navItem('Budgets'), findsOneWidget);
       expect(navItem('More'), findsOneWidget);
     });
 
@@ -1006,7 +1113,7 @@ void main() {
       await _pumpHome(t);
       await t.tap(find.text('Reports'));
       await t.pumpAndSettle();
-      expect(_tab(t), 1);
+      expect(_tab(t), 2);
       await _back(t);
       expect(_tab(t), 0);
       expect(exit.calls, 0);
@@ -1017,7 +1124,7 @@ void main() {
         ),
       );
       await t.pumpAndSettle();
-      expect(_tab(t), 2);
+      expect(_tab(t), 3);
       await _back(t);
       expect(_tab(t), 0);
       expect(exit.calls, 0);

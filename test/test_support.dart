@@ -74,6 +74,22 @@ class FakeRepo extends Repo {
     notifyListeners();
   }
 
+  @override
+  Future<void> saveBudget(Budget b) async {
+    budgets = [...budgets.where((x) => x.id != b.id), b];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> deleteBudget(String id) async {
+    budgets = budgets.where((b) => b.id != id).toList();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> markAlerted(Budget b, String alerted) async =>
+      b.alerted = alerted;
+
   /// Set by tests: has the user added an entry today?
   bool manualEntryToday = false;
 

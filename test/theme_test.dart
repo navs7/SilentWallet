@@ -35,6 +35,9 @@ void main() {
           (cs.onPrimaryContainer, cs.primaryContainer),
           (extra.income, cs.surfaceContainer),
           (Colors.white, extra.hero),
+          (extra.warning, cs.surfaceContainer),
+          (AppColors.heroWarning, extra.hero),
+          (AppColors.heroOver, extra.hero),
         ]) {
           final a = fg.computeLuminance(), c = bg.computeLuminance();
           final ratio = a > c

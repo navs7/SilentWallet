@@ -268,6 +268,40 @@ class Recurring {
   );
 }
 
+/// A monthly spending limit on one category, on a note word, or on everything.
+class Budget {
+  final String id;
+  String? categoryId;
+  String? note; // matched inside an entry's note; with no category: overall
+  int amount; // paise
+  String? alerted; // 'yyyy-MM:level' already notified
+  Budget({
+    required this.id,
+    this.categoryId,
+    this.note,
+    required this.amount,
+    this.alerted,
+  });
+
+  bool get isOverall => categoryId == null && note == null;
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'category_id': categoryId,
+    'note': note,
+    'amount': amount,
+    'alerted': alerted,
+  };
+
+  factory Budget.fromMap(Map<String, Object?> m) => Budget(
+    id: m['id'] as String,
+    categoryId: m['category_id'] as String?,
+    note: m['note'] as String?,
+    amount: (m['amount'] as num).toInt(),
+    alerted: m['alerted'] as String?,
+  );
+}
+
 DateTime nextOccurrence(DateTime d, Frequency f, {int? anchorDay}) {
   switch (f) {
     case Frequency.daily:

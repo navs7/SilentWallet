@@ -193,20 +193,25 @@ class BigMoney extends StatelessWidget {
 /// The deep-coloured summary card at the top of a page. Text on it is white.
 class HeroCard extends StatelessWidget {
   final List<Widget> children;
-  const HeroCard({super.key, required this.children});
+  final VoidCallback? onTap;
+  const HeroCard({super.key, required this.children, this.onTap});
 
   @override
   Widget build(BuildContext context) => Card(
     color: AppColors.of(context).hero,
     margin: const EdgeInsets.fromLTRB(10, 4, 10, 4),
     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-      child: DefaultTextStyle.merge(
-        style: const TextStyle(color: Colors.white),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children,
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+        child: DefaultTextStyle.merge(
+          style: const TextStyle(color: Colors.white),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
         ),
       ),
     ),

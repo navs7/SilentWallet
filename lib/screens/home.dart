@@ -5,6 +5,7 @@ import '../core/repo.dart';
 import '../services/settings.dart';
 import 'accounts_screen.dart';
 import 'back_guard.dart';
+import 'budgets_screen.dart';
 import 'more_screen.dart';
 import 'reports_screen.dart';
 import 'tx_edit.dart';
@@ -21,9 +22,10 @@ class _HomeScreenState extends State<HomeScreen> {
   final _searchOpen = ValueNotifier<bool>(false);
   // One controller per tab: each tab's lists use it as their primary scroll
   // view, so a tap on the tab can send that tab back to the top.
-  final _scrolls = List.generate(4, (_) => ScrollController());
+  final _scrolls = List.generate(5, (_) => ScrollController());
   late final List<Widget> _pages = [
     TxListScreen(searchOpen: _searchOpen),
+    const BudgetsScreen(),
     const ReportsScreen(),
     const AccountsScreen(),
     const MoreScreen(),
@@ -85,8 +87,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
-        // not on Accounts: it has its own Add buttons
-        floatingActionButton: _tab <= 1
+        // only Transactions and Reports: other tabs have their own Add
+        floatingActionButton: _tab == 0 || _tab == 2
             ? FloatingActionButton(
                 tooltip: 'Add transaction',
                 onPressed: () => Navigator.push(
@@ -107,6 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
           },
           items: [
             const PillNavItem(Icons.receipt_long, 'Transactions'),
+            const PillNavItem(Icons.savings, 'Budgets'),
             const PillNavItem(Icons.pie_chart, 'Reports'),
             const PillNavItem(Icons.account_balance_wallet, 'Accounts'),
             PillNavItem(Icons.more_horiz, 'More', badge: backupDue),
@@ -225,13 +228,19 @@ class _PillTab extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
-              item.label,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: color,
+            // five tabs are narrow: large system text shrinks, never clips
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  item.label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: color,
+                  ),
+                ),
               ),
             ),
           ],

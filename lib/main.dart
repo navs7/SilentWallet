@@ -7,6 +7,7 @@ import 'core/repo.dart';
 import 'screens/home.dart';
 import 'screens/lock_screen.dart';
 import 'screens/onboarding.dart';
+import 'services/budget_alerts.dart';
 import 'services/lock.dart';
 import 'services/notifications.dart';
 import 'services/reminders.dart';
@@ -30,6 +31,8 @@ Future<void> main() async {
   final lock = LockController(settings);
   final reminders = ReminderService(settings, repo);
   unawaited(reminders.start());
+  final alerts = BudgetAlerts(repo);
+  unawaited(alerts.start());
   runApp(
     MultiProvider(
       providers: [
@@ -37,6 +40,7 @@ Future<void> main() async {
         ChangeNotifierProvider.value(value: repo),
         ChangeNotifierProvider.value(value: lock),
         Provider<ReminderService>.value(value: reminders),
+        Provider<BudgetAlerts?>.value(value: alerts),
       ],
       child: const SilentWalletApp(),
     ),
@@ -122,7 +126,9 @@ class _GateState extends State<_Gate> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      context.read<Repo>().processRecurring();
+      final alerts = context.read<BudgetAlerts?>();
+      // a new month or a recurring entry may have changed the budgets
+      context.read<Repo>().processRecurring().then((_) => alerts?.check());
       context.read<ReminderService>().refresh();
     }
   }

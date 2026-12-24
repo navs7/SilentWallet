@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../core/budget.dart';
 import '../core/calc.dart';
 import '../core/models.dart';
 import '../core/repo.dart';
@@ -47,6 +48,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
   final _commentFocus = FocusNode();
   bool _commentOpen = false; // the comment box is shown on request
   List<NoteEntry> _history = []; // notes used before, for suggestions
+  List<Tx> _monthTxs = []; // the month of _date, for the budget pill
   String? _categoryId;
   String? _accountId;
   String? _toAccountId;
@@ -91,11 +93,20 @@ class _TxEditScreenState extends State<TxEditScreen> {
     _toAccountId = t?.toAccountId;
     _date = widget.existing?.date ?? DateTime.now();
     _receiptName = widget.existing?.receipt;
+    _loadMonth();
     if (_receiptName != null) {
       repo.readReceipt(_receiptName!).then((b) {
         if (mounted) setState(() => _receiptPreview = b);
       });
     }
+  }
+
+  Future<void> _loadMonth() async {
+    final repo = context.read<Repo>();
+    if (repo.budgets.isEmpty) return;
+    final m = monthRange(_date);
+    final txs = await repo.txBetween(m.from, m.to);
+    if (mounted) setState(() => _monthTxs = txs);
   }
 
   @override
@@ -208,6 +219,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
         () =>
             _date = DateTime(d.year, d.month, d.day, _date.hour, _date.minute),
       );
+      _loadMonth();
     }
   }
 
@@ -551,9 +563,62 @@ class _TxEditScreenState extends State<TxEditScreen> {
     );
   }
 
+  /// What the tightest budget on this category or note still allows, counting
+  /// the amount being typed.
+  Widget _budgetPill(List<Budget> budgets) => ListenableBuilder(
+    listenable: Listenable.merge([_amountCtl, _noteCtl]),
+    builder: (context, _) {
+      final draft = Tx(
+        id: '',
+        type: _type,
+        amount: _amountPaise ?? 0,
+        accountId: '',
+        categoryId: _categoryId,
+        note: _noteCtl.text,
+        date: _date,
+      );
+      int? left;
+      for (final b in budgets) {
+        if (b.isOverall || !budgetCovers(b, draft)) continue;
+        final spent = spentOn(b, _monthTxs, excludeId: widget.existing?.id);
+        final rest = b.amount - spent - draft.amount;
+        if (left == null || rest < left) left = rest;
+      }
+      if (left == null) return const SizedBox.shrink();
+      return Padding(
+        key: const Key('budget-left'),
+        padding: const EdgeInsets.only(left: 8),
+        // shrinks rather than cutting a money figure short
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: _pill(
+            Icons.savings,
+            left < 0
+                ? 'Over ${money(-left, compact: true)}'
+                : '${money(left, compact: true)} left',
+            color: left < 0 ? Theme.of(context).colorScheme.error : null,
+            flex: false,
+          ),
+        ),
+      );
+    },
+  );
+
   /// The pill used for the account and the date.
-  Widget _pill(IconData icon, String label, {bool menu = false}) {
+  Widget _pill(
+    IconData icon,
+    String label, {
+    bool menu = false,
+    bool flex = true,
+    Color? color,
+  }) {
     final cs = Theme.of(context).colorScheme;
+    final text = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color),
+    );
     return Container(
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -565,16 +630,9 @@ class _TxEditScreenState extends State<TxEditScreen> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 16, color: cs.primary),
+          Icon(icon, size: 16, color: color ?? cs.primary),
           const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-          ),
+          if (flex) Flexible(child: text) else text,
           if (menu) const Icon(Icons.expand_more, size: 16),
         ],
       ),
@@ -987,6 +1045,9 @@ class _TxEditScreenState extends State<TxEditScreen> {
                                 ),
                                 const SizedBox(width: 8),
                                 datePill,
+                                if (_type == TxType.expense &&
+                                    repo.budgets.isNotEmpty)
+                                  Flexible(child: _budgetPill(repo.budgets)),
                               ],
                             ),
                           const SizedBox(height: 6),

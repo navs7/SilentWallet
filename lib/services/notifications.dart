@@ -69,6 +69,26 @@ class Notifier {
     } catch (_) {}
   }
 
+  // ---- budget alerts (ids 3000-3999) ----
+  static Future<void> showBudgetAlert(int slot, String body) async {
+    try {
+      await _plugin.show(
+        id: 3000 + slot % 1000,
+        title: 'Silent Wallet',
+        body: body,
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'budget_alerts',
+            'Budget alerts',
+            channelDescription: 'Tells you when a budget is nearly used up',
+            importance: Importance.defaultImportance,
+            visibility: NotificationVisibility.private,
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
+
   // ---- daily "add today's entries" reminder (one scheduled per day) ----
   static const _entryBase = 2000;
   static const _entrySlots = 60;

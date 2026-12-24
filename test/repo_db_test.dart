@@ -15,7 +15,7 @@ Future<Repo> _repo(Directory receipts) async {
     inMemoryDatabasePath,
     options: OpenDatabaseOptions(
       singleInstance: false, // every test gets its own empty database
-      version: 3,
+      version: Repo.schemaVersion,
       onCreate: (db, v) => Repo.createSchema(db),
     ),
   );
@@ -117,6 +117,41 @@ void main() {
     expect(repo.accounts.length, before); // rolled back, not emptied
   });
 
+  test('upgrading a version 3 database adds budgets, keeps data', () async {
+    final db = await databaseFactoryFfi.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    // the version 3 schema is today's without the budgets table
+    await Repo.createSchema(db);
+    await db.execute('DROP TABLE budgets');
+    await Repo.upgradeSchema(db, 3, Repo.schemaVersion);
+    final repo = Repo.withDb(db, dir, List.filled(32, 7));
+    await repo.saveBudget(Budget(id: 'b', amount: 500));
+    expect(repo.budgets.single.isOverall, isTrue);
+    expect(repo.accounts.single.name, 'Cash');
+  });
+
+  test('a backup from before budgets restores, clearing budgets', () async {
+    final repo = await _repo(dir);
+    await repo.saveBudget(Budget(id: 'b', amount: 500));
+    await repo.restoreAll({
+      'accounts': [],
+      'categories': [],
+      'transactions': [],
+      'recurring': [],
+    });
+    expect(repo.budgets, isEmpty);
+  });
+
+  test('deleting a category deletes its budget', () async {
+    final repo = await _repo(dir);
+    final id = repo.categories.first.id;
+    await repo.saveBudget(Budget(id: 'b', categoryId: id, amount: 500));
+    expect(await repo.deleteCategory(id), isTrue);
+    expect(repo.budgets, isEmpty);
+  });
+
   test('backup file round trip restores rows and receipts', () async {
     final from = await _repo(dir);
     final name = await from.saveReceipt(Uint8List.fromList([1, 2, 3]));
@@ -130,6 +165,7 @@ void main() {
         receipt: name,
       ),
     );
+    await from.saveBudget(Budget(id: 'b', note: 'tea', amount: 500));
     final file = await BackupService.build(from, 'password1');
 
     final dir2 = Directory.systemTemp.createTempSync('sw_test2');
@@ -137,6 +173,7 @@ void main() {
     final to = await _repo(dir2);
     await BackupService.restore(to, file, 'password1');
     expect((await to.allTx()).single.receipt, name);
+    expect(to.budgets.single.note, 'tea');
     expect(await to.readReceipt(name), [1, 2, 3]);
   });
 }

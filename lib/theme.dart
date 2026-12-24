@@ -122,16 +122,23 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color hero; // the big summary card; text on it is white
   final Color accent; // meter and share bar on that card
   final Color income;
+  final Color warning; // a budget that is almost used
   const AppColors({
     required this.hero,
     required this.accent,
     required this.income,
+    required this.warning,
   });
+
+  /// Budget states on the hero card, which is dark in every theme.
+  static const heroWarning = Color(0xFFFFD27F);
+  static const heroOver = Color(0xFFFFB4AB);
 
   static const fallback = AppColors(
     hero: Color(0xFF0F4A3E),
     accent: Color(0xFF8EE6C8),
     income: Color(0xFF12805C),
+    warning: Color(0xFF8A5A00),
   );
 
   static AppColors of(BuildContext context) =>
@@ -147,6 +154,7 @@ class AppColors extends ThemeExtension<AppColors> {
           hero: Color.lerp(hero, other.hero, t)!,
           accent: Color.lerp(accent, other.accent, t)!,
           income: Color.lerp(income, other.income, t)!,
+          warning: Color.lerp(warning, other.warning, t)!,
         );
 }
 
@@ -191,6 +199,7 @@ ThemeData buildTheme(Brightness b, [String palette = kDefaultPalette]) {
         hero: dark ? p.darkDeep : p.deep,
         accent: p.accent,
         income: dark ? const Color(0xFF63D6A6) : AppColors.fallback.income,
+        warning: dark ? const Color(0xFFF2C063) : AppColors.fallback.warning,
       ),
     ],
     fontFamily: kFontFamily,

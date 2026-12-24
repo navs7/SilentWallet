@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -38,11 +39,13 @@ Future<FakeRepo> _pump(
   List<Account>? accounts,
   List<Tx> txs = const [],
   Tx? existing,
+  List<Budget> budgets = const [],
 }) async {
   SharedPreferences.setMockInitialValues({});
   final settings = await Settings.load();
   final lock = LockController(settings);
-  final repo = _repo(extraCustom: extra, accounts: accounts, txs: txs);
+  final repo = _repo(extraCustom: extra, accounts: accounts, txs: txs)
+    ..budgets = budgets;
   t.view.devicePixelRatio = 1.0;
   t.view.physicalSize = size;
   t.view.padding = FakeViewPadding(top: top, bottom: bottom);
@@ -176,6 +179,59 @@ void main() {
         expect(gap, greaterThanOrEqualTo(4));
       });
     }
+  });
+
+  testWidgets('a budget shows what is left without costing height', (t) async {
+    await _pump(
+      t,
+      const Size(411, 911),
+      extra: 6, // 20 expense categories
+      txs: [sampleTx('1', DateTime.now(), paise: 30000, categoryId: 'e0')],
+      budgets: [Budget(id: 'b', categoryId: 'e0', amount: 100000)],
+    );
+    await _toNote(t, '200');
+    final left = find.byKey(const Key('budget-left'));
+    expect(left, findsNothing); // no category chosen yet
+    await t.tap(find.byKey(const Key('tag-e0')));
+    await t.pumpAndSettle();
+    expect(find.text('₹500 left'), findsOneWidget);
+    t.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(t.view.resetViewInsets);
+    await t.pumpAndSettle();
+    expect(tester(t), isNull);
+    expect(_pageScrollExtent(t), 0);
+    expect(
+      t.getCenter(left).dy,
+      t.getCenter(find.byIcon(Icons.event)).dy,
+    ); // same row as the date
+    for (var i = 0; i < 6; i++) {
+      expect(find.text('Custom tag $i').hitTestable(), findsOneWidget);
+    }
+  });
+
+  testWidgets('a long amount left is never cut short on a small phone', (
+    t,
+  ) async {
+    await _pump(
+      t,
+      const Size(360, 640),
+      accounts: [
+        Account(id: 'a1', name: 'HDFC Salary Savings Account', type: 'Bank'),
+      ],
+      txs: [sampleTx('1', DateTime.now(), paise: 123456789, categoryId: 'e0')],
+      budgets: [Budget(id: 'b', categoryId: 'e0', amount: 100)],
+    );
+    await _toNote(t);
+    await t.tap(find.byKey(const Key('tag-e0')));
+    await t.pumpAndSettle();
+    expect(tester(t), isNull);
+    final label = t.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.byKey(const Key('budget-left')),
+        matching: find.textContaining('Over'),
+      ),
+    );
+    expect(label.didExceedMaxLines, isFalse);
   });
 
   group('amount keypad', () {

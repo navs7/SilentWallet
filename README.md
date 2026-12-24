@@ -11,6 +11,7 @@ An offline expense manager for Android. **Everything stays on the phone** — no
 - Expenses, income and transfers between accounts (Cash, Bank, Card, UPI / Wallet, …)
 - Built-in categories plus your own (custom name, icon and colour)
 - A month card on Transactions showing what is left of your income
+- Monthly budgets on a Budgets tab: overall, per category or per word in the note, with what is left, safe spend per day, a suggested limit from recent months, a note on the Add screen and a notification at 80% and 100%
 - Add screen with the categories as an icon grid that stays on screen while you type the note
 - Five colour themes (Green, Indigo, Charcoal, Terracotta, Plum), each with a light and dark look; changing theme or colour sends a colour wash across the screen
 - Bottom tabs with a pill that glides to the selected tab; tapping a tab scrolls it back to the top
@@ -85,10 +86,11 @@ lib/
   util.dart              money formatting / parsing, dialogs
   core/
     crypto.dart          Keystore keys, AES-GCM helpers, backup container
-    models.dart          Account, Category, Tx, Recurring, date rules
+    models.dart          Account, Category, Tx, Recurring, Budget, date rules
+    budget.dart          budget sums, alert levels, suggested limit
     repo.dart            encrypted SQLite data layer, receipts, recurring engine
-  services/              settings, app lock, local notifications, backup/CSV
-  screens/               transactions, reports, accounts, categories,
+  services/              settings, app lock, local notifications, budget alerts, backup/CSV
+  screens/               transactions, reports, budgets, accounts, categories,
                          recurring, backup, more, onboarding, lock;
                          widgets.dart holds the shared cards and icon tiles
 test/                    unit and widget tests
@@ -100,7 +102,7 @@ The app uses [Inter](https://github.com/rsms/inter), bundled in `assets/fonts` (
 
 ## Tests
 
-`flutter test` runs unit tests for money parsing/formatting, recurring-date rules (month-end and leap years), model serialisation, and the encryption and backup format (wrong password, tampering, truncated files), plus widget tests for the screens (layout on several phone sizes, search, editing) against a fake data layer. `test/repo_db_test.dart` runs the real SQL (balances, old-format and failed restores, a backup round trip) on plain SQLite through `sqflite_common_ffi`. Recurring catch-up, SQLCipher and biometrics are checked manually on a device.
+`flutter test` runs unit tests for money parsing/formatting, recurring-date rules (month-end and leap years), model serialisation, and the encryption and backup format (wrong password, tampering, truncated files), plus widget tests for the screens (layout on several phone sizes, search, editing) against a fake data layer. `test/budget_test.dart` covers budget sums and alerts. `test/repo_db_test.dart` runs the real SQL (balances, the database upgrade, old-format and failed restores, a backup round trip) on plain SQLite through `sqflite_common_ffi`. Recurring catch-up, SQLCipher and biometrics are checked manually on a device.
 
 ## Tech stack
 

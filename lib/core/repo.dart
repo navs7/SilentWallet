@@ -22,6 +22,7 @@ class Repo extends ChangeNotifier {
   List<Account> accounts = [];
   List<Category> categories = [];
   List<Recurring> recurring = [];
+  List<Budget> budgets = [];
   bool hasData = false; // any transaction ever recorded
   int version = 0; // bumped on every change so screens can refresh
 
@@ -50,21 +51,31 @@ class Repo extends ChangeNotifier {
     r.db = await openDatabase(
       dbPath,
       password: dbKey, // SQLCipher: whole database file is AES-256 encrypted
-      version: 3,
-      onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
-          await db.execute(
-            'ALTER TABLE accounts ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0',
-          );
-        }
-        if (oldVersion < 3) {
-          await db.execute('ALTER TABLE transactions ADD COLUMN comment TEXT');
-        }
-      },
+      version: schemaVersion,
+      onUpgrade: upgradeSchema,
       onCreate: (db, v) => createSchema(db),
     );
     await r.reload();
     return r;
+  }
+
+  static const schemaVersion = 4;
+
+  static const _budgetsTable = '''CREATE TABLE budgets(
+      id TEXT PRIMARY KEY, category_id TEXT, note TEXT,
+      amount INTEGER NOT NULL, alerted TEXT)''';
+
+  /// Brings an older database up to [schemaVersion].
+  static Future<void> upgradeSchema(Database db, int from, int to) async {
+    if (from < 2) {
+      await db.execute(
+        'ALTER TABLE accounts ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    if (from < 3) {
+      await db.execute('ALTER TABLE transactions ADD COLUMN comment TEXT');
+    }
+    if (from < 4) await db.execute(_budgetsTable);
   }
 
   /// The tables and the starting accounts and categories of a new database.
@@ -91,6 +102,7 @@ class Repo extends ChangeNotifier {
       frequency TEXT NOT NULL, next_due INTEGER NOT NULL,
       anchor_day INTEGER NOT NULL, end_date INTEGER, active INTEGER NOT NULL DEFAULT 1)''',
     );
+    await db.execute(_budgetsTable);
     await _seed(db);
   }
 
@@ -163,6 +175,7 @@ class Repo extends ChangeNotifier {
       'recurring',
       orderBy: 'next_due',
     )).map(Recurring.fromMap).toList();
+    budgets = (await db.query('budgets')).map(Budget.fromMap).toList();
     hasData =
         (Sqflite.firstIntValue(
               await db.rawQuery('SELECT COUNT(*) FROM transactions'),
@@ -260,7 +273,10 @@ class Repo extends ChangeNotifier {
         ) ??
         0;
     if (used > 0 || rec > 0) return false;
-    await db.delete('categories', where: 'id=?', whereArgs: [id]);
+    await db.transaction((txn) async {
+      await txn.delete('budgets', where: 'category_id=?', whereArgs: [id]);
+      await txn.delete('categories', where: 'id=?', whereArgs: [id]);
+    });
     await reload();
     return true;
   }
@@ -492,6 +508,33 @@ class Repo extends ChangeNotifier {
     return created;
   }
 
+  // ---------- Budgets ----------
+  Future<void> saveBudget(Budget b) async {
+    await db.insert(
+      'budgets',
+      b.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    await reload();
+  }
+
+  Future<void> deleteBudget(String id) async {
+    await db.delete('budgets', where: 'id=?', whereArgs: [id]);
+    await reload();
+  }
+
+  /// Remembers a sent alert. No listeners are told: nothing on screen changes,
+  /// and the alert service is one of them.
+  Future<void> markAlerted(Budget b, String alerted) async {
+    b.alerted = alerted;
+    await db.update(
+      'budgets',
+      {'alerted': alerted},
+      where: 'id=?',
+      whereArgs: [b.id],
+    );
+  }
+
   // ---------- Receipts (AES-256-GCM encrypted files) ----------
   Future<String> saveReceipt(Uint8List jpg) async {
     final name = '${newId()}.enc';
@@ -517,15 +560,19 @@ class Repo extends ChangeNotifier {
     'categories': await db.query('categories'),
     'transactions': await db.query('transactions'),
     'recurring': await db.query('recurring'),
+    'budgets': await db.query('budgets'),
   };
 
   Future<void> restoreAll(Map<String, dynamic> data) async {
     await db.transaction((txn) async {
-      for (final t in ['transactions', 'recurring', 'categories', 'accounts']) {
+      const tables = ['accounts', 'categories', 'transactions', 'recurring'];
+      for (final t in [...tables, 'budgets']) {
         await txn.delete(t);
       }
-      for (final t in ['accounts', 'categories', 'transactions', 'recurring']) {
-        for (final row in (data[t] as List)) {
+      for (final t in [...tables, 'budgets']) {
+        // backups made before budgets have no such list
+        final rows = t == 'budgets' ? data[t] ?? const [] : data[t];
+        for (final row in (rows as List)) {
           await txn.insert(t, Map<String, Object?>.from(row as Map));
         }
       }
