@@ -205,7 +205,7 @@ class MoreScreen extends StatelessWidget {
                   'Silent Wallet has no internet permission, no analytics and no cloud. Data is encrypted on this phone and leaves only when you export a backup yourself.',
                 ),
                 const SizedBox(height: 8),
-                const Text('Version 2.2.0'),
+                const Text('Version 2.3.0'),
                 const Divider(height: 28),
                 const Text('Check out more apps from the developer'),
                 TextButton.icon(
