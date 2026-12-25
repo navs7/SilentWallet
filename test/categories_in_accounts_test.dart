@@ -162,20 +162,38 @@ void main() {
   });
 
   group('Accounts rows', () {
-    testWidgets('each has a chevron and a tap opens its editor', (t) async {
-      final repo = _repo();
-      await _pump(t, const AccountsScreen(), repo);
-      for (final id in ['a1', 'a2']) {
-        expect(
-          find.descendant(
-            of: _account(id),
-            matching: find.byIcon(Icons.chevron_right),
-          ),
-          findsOneWidget,
-        );
-      }
+    Future<void> menu(WidgetTester t, String id, String item) async {
+      await t.tap(find.byKey(Key('menu-$id')));
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(PopupMenuItem<String>, item));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('a tap unfolds only that account\'s transactions', (t) async {
+      final now = DateTime.now();
+      await _pump(
+        t,
+        const AccountsScreen(),
+        _repo(
+          txs: [
+            sampleTx('1', now, note: 'bus', accountId: 'a1'),
+            sampleTx('2', now, note: 'rent', accountId: 'a2'),
+          ],
+        ),
+      );
       await t.tap(_account('a2'));
       await t.pumpAndSettle();
+      expect(find.text('rent'), findsOneWidget);
+      expect(find.text('bus'), findsNothing);
+      expect(find.text('Edit account'), findsNothing);
+      await t.tap(find.byKey(const Key('expand-a2')));
+      await t.pumpAndSettle();
+      expect(find.text('rent'), findsNothing);
+    });
+
+    testWidgets('the menu edits', (t) async {
+      await _pump(t, const AccountsScreen(), _repo());
+      await menu(t, 'a2', 'Edit');
       expect(find.text('Edit account'), findsOneWidget);
       expect(
         t.widget<TextField>(find.byType(TextField).first).controller!.text,
@@ -184,6 +202,24 @@ void main() {
       await t.tap(find.text('Save'));
       await t.pumpAndSettle();
       expect(find.text('Edit account'), findsNothing);
+    });
+
+    testWidgets('delete asks first, and keeps an account in use', (t) async {
+      final repo = _repo(txs: [sampleTx('1', DateTime.now(), accountId: 'a1')]);
+      await _pump(t, const AccountsScreen(), repo);
+      await menu(t, 'a2', 'Delete');
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(repo.accounts, hasLength(2));
+      await menu(t, 'a1', 'Delete');
+      await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await t.pumpAndSettle();
+      expect(repo.accounts, hasLength(2));
+      expect(find.textContaining('archive it instead'), findsOneWidget);
+      await menu(t, 'a2', 'Delete');
+      await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await t.pumpAndSettle();
+      expect(repo.accounts.single.id, 'a1');
     });
 
     testWidgets('Add opens the new-account sheet and the account is created', (

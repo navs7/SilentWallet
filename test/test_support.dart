@@ -24,6 +24,12 @@ class FakeRepo extends Repo {
     String? search,
   }) async => (await allTx())
       .where((t) => !t.date.isBefore(from) && t.date.isBefore(to))
+      .where(
+        (t) =>
+            accountId == null ||
+            t.accountId == accountId ||
+            t.toAccountId == accountId,
+      )
       .toList();
 
   /// How many times the all-dates search ran (typing is debounced).
@@ -110,6 +116,17 @@ class FakeRepo extends Repo {
       a,
     ];
     notifyListeners();
+  }
+
+  @override
+  Future<bool> deleteAccount(String id) async {
+    if (txs.any((t) => t.accountId == id || t.toAccountId == id) ||
+        recurring.any((r) => r.accountId == id)) {
+      return false; // in use, like the real one
+    }
+    accounts = accounts.where((a) => a.id != id).toList();
+    notifyListeners();
+    return true;
   }
 
   @override

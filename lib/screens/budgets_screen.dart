@@ -321,14 +321,7 @@ class _BudgetRow extends StatefulWidget {
 }
 
 class _BudgetRowState extends State<_BudgetRow> {
-  final _scroll = ScrollController();
   bool _open = false;
-
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
-  }
 
   void _toggle() => setState(() => _open = !_open);
 
@@ -344,21 +337,7 @@ class _BudgetRowState extends State<_BudgetRow> {
         child: Text('No expenses this month.'),
       );
     }
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 280),
-      child: Scrollbar(
-        controller: _scroll,
-        child: SingleChildScrollView(
-          controller: _scroll,
-          child: TxEntries(
-            txs: txs,
-            color: color,
-            limit: txs.length,
-            margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          ),
-        ),
-      ),
-    );
+    return ScrollingEntries(txs: txs, color: color);
   }
 
   @override

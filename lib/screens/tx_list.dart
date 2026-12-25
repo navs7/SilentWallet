@@ -456,7 +456,8 @@ class _Stat extends StatelessWidget {
 
 class TxTile extends StatelessWidget {
   final Tx tx;
-  const TxTile({super.key, required this.tx});
+  final bool dated; // for lists with no date headers
+  const TxTile({super.key, required this.tx, this.dated = false});
 
   @override
   Widget build(BuildContext context) {
@@ -481,6 +482,7 @@ class TxTile extends StatelessWidget {
     final subtitle = isTransfer
         ? route
         : (note.isNotEmpty ? '$kind • $acc' : acc);
+    final day = tx.date.year == DateTime.now().year ? 'd MMM' : 'd MMM yy';
     return ListTile(
       key: Key('tx-row-${tx.id}'),
       leading: IconBox(
@@ -489,13 +491,13 @@ class TxTile extends StatelessWidget {
       ),
       title: Text(
         title,
-        maxLines: 1,
+        maxLines: dated ? 2 : 1, // the unfolded panel is narrower
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
       ),
       subtitle: Text(
-        subtitle,
-        maxLines: 1,
+        dated ? '${DateFormat(day).format(tx.date)} · $subtitle' : subtitle,
+        maxLines: dated ? 2 : 1, // the unfolded panel is narrower
         overflow: TextOverflow.ellipsis,
         style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
       ),

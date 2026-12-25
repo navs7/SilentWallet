@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
-import 'package:provider/provider.dart';
 
 import '../core/models.dart';
-import '../core/repo.dart';
 import '../theme.dart';
 import '../util.dart';
+import 'tx_list.dart' show TxTile;
 
 /// A category's icon on a soft rounded square of its own colour.
 class IconBox extends StatelessWidget {
@@ -359,7 +358,8 @@ class SettingsSection extends StatelessWidget {
   );
 }
 
-/// The unfolded panel: a soft wash of the category colour, one line per entry.
+/// The unfolded panel: a soft wash of the category colour around the same rows
+/// as on Transactions, so each one shows its extras and opens for editing.
 class TxEntries extends StatelessWidget {
   final List<Tx> txs;
   final Color color;
@@ -370,91 +370,86 @@ class TxEntries extends StatelessWidget {
     required this.txs,
     required this.color,
     required this.limit,
-    // under the name, not the icon
-    this.margin = const EdgeInsets.fromLTRB(46, 2, 0, 8),
+    this.margin = const EdgeInsets.fromLTRB(0, 2, 0, 8),
   });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final repo = context.read<Repo>();
-    final year = DateTime.now().year;
     final shown = txs.take(limit).toList();
-    return Container(
+    return Padding(
       key: const Key('cat-entries'),
-      margin: margin,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
+      padding: margin,
+      // a Material, not a Container: tap ripples must show on the wash
+      child: Material(
         color: color.withValues(alpha: dark ? 0.12 : 0.10),
         borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        children: [
-          for (var i = 0; i < shown.length; i++) ...[
-            if (i > 0) Divider(height: 1, color: cs.outlineVariant),
-            _entry(context, shown[i], repo, year),
-          ],
-          if (txs.length > limit)
-            Padding(
-              padding: const EdgeInsets.only(top: 6, bottom: 2),
-              child: Text(
-                'Latest $limit of ${txs.length}',
-                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _entry(BuildContext context, Tx t, Repo repo, int year) {
-    final cs = Theme.of(context).colorScheme;
-    final title = t.note.trim().isEmpty ? 'No note' : t.note.trim();
-    final account = repo.account(t.accountId)?.name ?? '';
-    final date = DateFormat(t.date.year == year ? 'd MMM' : 'd MMM yy');
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 52,
-            child: Text(
-              date.format(t.date),
-              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
-            ),
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14),
-                ),
-                if (account.isNotEmpty)
-                  Text(
-                    account,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+        clipBehavior: Clip.antiAlias,
+        child: ListTileTheme.merge(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+          horizontalTitleGap: 10,
+          child: Column(
+            children: [
+              for (var i = 0; i < shown.length; i++) ...[
+                if (i > 0) Divider(height: 1, color: cs.outlineVariant),
+                TxTile(tx: shown[i], dated: true),
+              ],
+              if (txs.length > limit)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    'Latest $limit of ${txs.length}',
                     style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Text(
-            money(t.amount),
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              fontFeatures: kTabularFigures,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
+}
+
+/// [TxEntries] in its own scroll area, so a long list does not push the rows
+/// below it off the screen.
+class ScrollingEntries extends StatefulWidget {
+  final List<Tx> txs;
+  final Color color;
+  final int? limit;
+  const ScrollingEntries({
+    super.key,
+    required this.txs,
+    required this.color,
+    this.limit,
+  });
+  @override
+  State<ScrollingEntries> createState() => _ScrollingEntriesState();
+}
+
+class _ScrollingEntriesState extends State<ScrollingEntries> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxHeight: 280),
+    child: Scrollbar(
+      controller: _scroll,
+      child: SingleChildScrollView(
+        controller: _scroll,
+        child: TxEntries(
+          txs: widget.txs,
+          color: widget.color,
+          limit: widget.limit ?? widget.txs.length,
+          margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        ),
+      ),
+    ),
+  );
 }

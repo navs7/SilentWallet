@@ -8,6 +8,7 @@ import 'package:silentwallet/core/models.dart';
 import 'package:silentwallet/core/repo.dart';
 import 'package:silentwallet/screens/back_guard.dart';
 import 'package:silentwallet/screens/home.dart';
+import 'package:silentwallet/screens/tx_edit.dart';
 import 'package:silentwallet/screens/tx_list.dart';
 import 'package:silentwallet/screens/widgets.dart';
 import 'package:silentwallet/services/lock.dart';
@@ -483,6 +484,11 @@ void main() {
       expect(find.byKey(const Key('cat-entries')), findsNothing);
       await t.tap(row('e0'));
       await t.pumpAndSettle();
+      // the same row as on Transactions, opening the editor
+      await t.tap(find.widgetWithText(TxTile, 'Coffee'));
+      await t.pumpAndSettle();
+      expect(find.byType(TxEditScreen), findsOneWidget);
+      await _back(t);
       expect(
         find.descendant(
           of: find.byKey(const Key('cat-entries')),
@@ -679,6 +685,40 @@ void main() {
       await t.tap(find.byKey(const Key('expand-b')));
       await t.pumpAndSettle();
       expect(find.byKey(const Key('cat-entries')), findsNothing);
+    });
+
+    testWidgets('an unfolded expense shows its extras and can be edited', (
+      t,
+    ) async {
+      final repo = await _pumpHome(
+        t,
+        txs: [
+          Tx(
+            id: '1',
+            type: TxType.expense,
+            amount: 5000,
+            accountId: 'a1',
+            categoryId: 'e0',
+            note: 'lunch',
+            comment: 'with team',
+            receipt: 'r.enc',
+            date: now,
+          ),
+        ],
+      );
+      await repo.saveBudget(Budget(id: 'b', categoryId: 'e0', amount: 100000));
+      await t.tap(find.text('Budgets'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('expand-b')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('comment-icon-1')), findsOneWidget);
+      expect(find.byIcon(Icons.receipt), findsOneWidget);
+      await t.tap(find.text('lunch'));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<TxEditScreen>(find.byType(TxEditScreen)).existing!.id,
+        '1',
+      );
     });
 
     testWidgets('editing keeps an odd amount until the slider is moved', (

@@ -74,55 +74,18 @@ class _AccountsScreenState extends State<AccountsScreen> {
               clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
-                  for (final (n, a) in repo.accounts.indexed) ...[
-                    if (n > 0) const Divider(height: 1),
-                    ListTile(
-                      key: Key('account-${a.id}'),
-                      leading: IconBox(
-                        accountTypes[a.type] ?? Icons.folder,
-                        Theme.of(context).colorScheme.primary,
-                      ),
-                      title: Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: a.name + (a.archived ? ' (archived)' : ''),
-                            ),
-                            if (a.isDefault)
-                              const WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: Padding(
-                                  padding: EdgeInsets.only(left: 4),
-                                  child: Icon(
-                                    Icons.star,
-                                    size: 16,
-                                    color: Colors.amber,
-                                  ),
-                                ),
-                              ),
-                          ],
+                  for (final (n, a) in repo.accounts.indexed)
+                    // keyed: an open row stays with its account
+                    Column(
+                      key: ValueKey(a.id),
+                      children: [
+                        if (n > 0) const Divider(height: 1),
+                        _AccountRow(
+                          account: a,
+                          balance: bal[a.id] ?? a.openingBalance,
                         ),
-                      ),
-                      subtitle: Text(
-                        a.isDefault ? '${a.type} · Default' : a.type,
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            money(bal[a.id] ?? a.openingBalance),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                          const Icon(Icons.chevron_right, size: 18),
-                        ],
-                      ),
-                      onTap: () => showAccountEditor(context, a),
+                      ],
                     ),
-                  ],
                 ],
               ),
             ),
@@ -149,6 +112,159 @@ class _AccountsScreenState extends State<AccountsScreen> {
       },
     );
   }
+}
+
+/// One account: tap to unfold its transactions, ⋮ to edit or delete.
+class _AccountRow extends StatefulWidget {
+  final Account account;
+  final int balance;
+  const _AccountRow({required this.account, required this.balance});
+  @override
+  State<_AccountRow> createState() => _AccountRowState();
+}
+
+class _AccountRowState extends State<_AccountRow> {
+  static const _shown = 50; // the rest are on Transactions
+  bool _open = false;
+  // read only while open, and again after a change
+  Future<List<Tx>>? _txs;
+  int _seen = -1;
+
+  void _toggle() => setState(() => _open = !_open);
+
+  Widget _entries(Repo repo, Color color) {
+    if (_seen != repo.version) {
+      _seen = repo.version;
+      _txs = repo.txBetween(
+        DateTime(1900),
+        DateTime(2200),
+        accountId: widget.account.id,
+      );
+    }
+    return FutureBuilder<List<Tx>>(
+      future: _txs,
+      builder: (context, snap) {
+        final txs = snap.data;
+        if (txs == null) return const SizedBox(width: double.infinity);
+        if (txs.isEmpty) {
+          return const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: Text('No transactions yet.'),
+          );
+        }
+        return ScrollingEntries(txs: txs, color: color, limit: _shown);
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = context.watch<Repo>();
+    final color = Theme.of(context).colorScheme.primary;
+    final a = widget.account;
+    final dur = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 260);
+    return Column(
+      key: Key('account-${a.id}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          onTap: _toggle,
+          contentPadding: const EdgeInsets.only(left: 16, right: 4),
+          horizontalTitleGap: 12,
+          leading: IconBox(accountTypes[a.type] ?? Icons.folder, color),
+          // large text: the balance drops to its own line, never squeezed
+          title: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 8,
+            children: [
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: a.name + (a.archived ? ' (archived)' : '')),
+                    if (a.isDefault)
+                      const WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: Padding(
+                          padding: EdgeInsets.only(left: 4),
+                          child: Icon(
+                            Icons.star,
+                            size: 16,
+                            color: Colors.amber,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              // shrinks rather than breaking a number across lines
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  money(widget.balance),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          subtitle: Text(a.isDefault ? '${a.type} · Default' : a.type),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: Key('expand-${a.id}'),
+                tooltip: _open ? 'Hide transactions' : 'Show transactions',
+                visualDensity: VisualDensity.compact,
+                onPressed: _toggle,
+                icon: AnimatedRotation(
+                  turns: _open ? 0.5 : 0,
+                  duration: dur,
+                  curve: Curves.easeOutCubic,
+                  child: const Icon(Icons.expand_more),
+                ),
+              ),
+              PopupMenuButton<String>(
+                key: Key('menu-${a.id}'),
+                tooltip: 'Account options',
+                onSelected: (v) => v == 'edit'
+                    ? showAccountEditor(context, a)
+                    : _deleteAccount(context, a),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+              ),
+            ],
+          ),
+        ),
+        AnimatedSize(
+          duration: dur,
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _open
+              ? _entries(repo, color)
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
+  }
+}
+
+/// Asks first. False if the user cancelled.
+Future<bool> _deleteAccount(BuildContext context, Account a) async {
+  final repo = context.read<Repo>();
+  if (!await confirm(context, 'Delete account?', '"${a.name}" is removed.')) {
+    return false;
+  }
+  if (!await repo.deleteAccount(a.id) && context.mounted) {
+    toast(context, 'Account has transactions — archive it instead.');
+  }
+  return true;
 }
 
 /// Total balance, and how it splits across the accounts that hold money.
@@ -298,15 +414,8 @@ Future<void> showAccountEditor(BuildContext context, Account? existing) async {
                 if (existing != null)
                   TextButton(
                     onPressed: () async {
-                      final ok = await repo.deleteAccount(existing.id);
-                      if (!ctx.mounted) return;
-                      Navigator.pop(ctx);
-                      if (!ok) {
-                        toast(
-                          context,
-                          'Account has transactions — archive it instead.',
-                        );
-                      }
+                      final asked = await _deleteAccount(context, existing);
+                      if (asked && ctx.mounted) Navigator.pop(ctx);
                     },
                     child: const Text('Delete'),
                   ),
