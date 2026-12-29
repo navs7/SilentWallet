@@ -80,9 +80,13 @@ class _HomeScreenState extends State<HomeScreen> {
             index: _tab,
             children: [
               for (var i = 0; i < _pages.length; i++)
-                PrimaryScrollController(
-                  controller: _scrolls[i],
-                  child: _pages[i],
+                // off for hidden tabs, so their numbers roll again when opened
+                TickerMode(
+                  enabled: i == _tab,
+                  child: PrimaryScrollController(
+                    controller: _scrolls[i],
+                    child: _pages[i],
+                  ),
                 ),
             ],
           ),

@@ -226,7 +226,8 @@ class Repo extends ChangeNotifier {
     await reload();
   }
 
-  Future<bool> deleteAccount(String id) async {
+  /// Whether entries or rules still point at the account.
+  Future<bool> accountInUse(String id) async {
     final used =
         Sqflite.firstIntValue(
           await db.rawQuery(
@@ -243,7 +244,12 @@ class Repo extends ChangeNotifier {
           ),
         ) ??
         0;
-    if (used > 0 || rec > 0) return false;
+    return used > 0 || rec > 0;
+  }
+
+  /// False, and nothing deleted, if the account is in use.
+  Future<bool> deleteAccount(String id) async {
+    if (await accountInUse(id)) return false;
     await db.delete('accounts', where: 'id=?', whereArgs: [id]);
     await reload();
     return true;

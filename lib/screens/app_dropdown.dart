@@ -31,7 +31,30 @@ InputDecoration dropdownDecoration(
     fillColor: cs.surfaceContainer,
     border: border,
     enabledBorder: border,
-    contentPadding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+    contentPadding: const EdgeInsets.fromLTRB(
+      10,
+      14,
+      8,
+      14,
+    ), // clear of the label
+  );
+}
+
+/// The same frame for a typed field of an editor sheet.
+InputDecoration fieldDecoration(
+  BuildContext context,
+  String label, {
+  String? prefixText,
+  String? helperText,
+  String? errorText,
+}) {
+  final frame = dropdownDecoration(context, label);
+  return frame.copyWith(
+    prefixText: prefixText,
+    helperText: helperText,
+    errorText: errorText,
+    focusedBorder: dropdownDecoration(context, label, open: true).border,
+    contentPadding: const EdgeInsets.all(18),
   );
 }
 

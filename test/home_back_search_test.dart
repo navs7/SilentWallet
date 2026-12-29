@@ -268,7 +268,7 @@ void main() {
       }
 
       await save();
-      await frames(t, 560);
+      await frames(t, 1100);
       expect(find.byKey(const Key('saved-tick')), findsOneWidget);
       await t.pumpAndSettle();
       expect(find.byType(TxEditScreen), findsNothing);
@@ -309,6 +309,120 @@ void main() {
       expect(row('1'), findsOneWidget);
       expect(shown(t, '1'), 1);
       expect(repo.txs, hasLength(3));
+    });
+
+    Future<void> drag(WidgetTester t, Finder f, [double dx = -320]) async {
+      await t.drag(f, Offset(dx, 0));
+      await t.pumpAndSettle();
+    }
+
+    Future<void> confirmDelete(WidgetTester t) async {
+      await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('a short drag springs back without asking', (t) async {
+      await _pumpHome(t, txs: txs);
+      final at = t.getTopLeft(row('1'));
+      await drag(t, row('1'), -60);
+      expect(find.text('Delete transaction?'), findsNothing);
+      expect(t.getTopLeft(row('1')), at);
+    });
+
+    testWidgets('accounts swipe away unless in use', (t) async {
+      final repo = await _pumpHome(t, txs: txs);
+      await t.tap(find.byIcon(Icons.account_balance_wallet).last);
+      await t.pumpAndSettle();
+      await drag(t, find.byKey(const Key('account-a1'))); // holds entries
+      await confirmDelete(t);
+      expect(repo.accounts, hasLength(2));
+      expect(find.byKey(const Key('account-a1')), findsOneWidget);
+      await drag(t, find.byKey(const Key('account-a2')));
+      await confirmDelete(t);
+      expect(repo.accounts, hasLength(1));
+      expect(find.byKey(const Key('account-a2')), findsNothing);
+    });
+
+    testWidgets('a budget and a recurring rule swipe away', (t) async {
+      final repo = await _pumpHome(t);
+      await repo.saveBudget(Budget(id: 'b1', note: 'tea', amount: 10000));
+      await repo.saveBudget(Budget(id: 'b2', note: 'bus', amount: 20000));
+      await repo.saveRecurring(
+        Recurring(
+          id: 'r1',
+          title: 'Rent',
+          type: TxType.expense,
+          amount: 100,
+          accountId: 'a1',
+          frequency: Frequency.monthly,
+          nextDue: DateTime(now.year + 1),
+          anchorDay: 1,
+        ),
+      );
+      await t.tap(find.byIcon(Icons.savings).last);
+      await t.pumpAndSettle();
+      final next = find.byKey(const Key('budget-b2'));
+      await drag(t, find.byKey(const Key('budget-b1')));
+      await confirmDelete(t);
+      // the next row did not inherit the swiped state
+      expect(repo.budgets.single.id, 'b2');
+      expect(t.getTopLeft(next).dx, greaterThanOrEqualTo(0));
+      await drag(t, next);
+      await confirmDelete(t);
+      expect(repo.budgets, isEmpty);
+      await t.tap(find.byIcon(Icons.account_balance_wallet).last);
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('recurring-row')));
+      await t.pumpAndSettle();
+      await drag(t, find.byKey(const Key('rule-r1')));
+      await confirmDelete(t);
+      expect(repo.recurring, isEmpty);
+    });
+
+    testWidgets('a failed budget delete brings the folded row back', (t) async {
+      final repo = await _pumpHome(t);
+      await repo.saveBudget(Budget(id: 'b1', note: 'tea', amount: 10000));
+      await t.tap(find.byIcon(Icons.savings).last);
+      await t.pumpAndSettle();
+      final budget = find.byKey(const Key('budget-b1'));
+      final height = t.getSize(budget).height;
+      repo.failNext = true;
+      await drag(t, budget);
+      await confirmDelete(t);
+      expect(repo.budgets, hasLength(1));
+      expect(t.getSize(budget).height, height);
+      expect(find.text('Could not delete.'), findsOneWidget);
+    });
+
+    testWidgets('the account sheet scrolls above the keyboard', (t) async {
+      await _pumpHome(t);
+      await t.tap(find.byIcon(Icons.account_balance_wallet).last);
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('menu-a1')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Edit').last);
+      await t.pumpAndSettle();
+      t.view.physicalSize = const Size(360, 640);
+      t.view.viewInsets = const FakeViewPadding(bottom: 290);
+      addTearDown(t.view.resetViewInsets);
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      await t.ensureVisible(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(t.getRect(find.text('Save')).bottom, lessThan(640 - 290));
+    });
+
+    testWidgets('totals roll again each time their tab is opened', (t) async {
+      await _pumpHome(t, txs: txs);
+      Finder stat(String s) => inHero(s);
+      expect(stat('₹650.00'), findsOneWidget);
+      await t.tap(find.byIcon(Icons.more_horiz));
+      await t.pumpAndSettle();
+      await t.tap(find.byIcon(Icons.receipt_long).last);
+      await frames(t, 100);
+      expect(stat('₹650.00'), findsNothing); // rolling
+      await t.pumpAndSettle();
+      expect(stat('₹650.00'), findsOneWidget);
     });
 
     testWidgets('a row deleted off screen is not seen folding', (t) async {

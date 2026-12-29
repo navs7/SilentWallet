@@ -7,6 +7,7 @@ import '../core/repo.dart';
 import '../theme.dart';
 import '../util.dart';
 import 'app_dropdown.dart';
+import 'motion.dart';
 import 'widgets.dart';
 
 enum _Bulk { resume, pause, onFirst, onDueDate, delete }
@@ -179,10 +180,24 @@ class _RecurringScreenState extends State<RecurringScreen> {
                     clipBehavior: Clip.antiAlias,
                     child: Column(
                       children: [
-                        for (final (n, r) in repo.recurring.indexed) ...[
-                          if (n > 0) const Divider(height: 1),
-                          _tile(context, repo, r),
-                        ],
+                        for (final (n, r) in repo.recurring.indexed)
+                          // keyed: a folded row is not handed to the next rule
+                          Column(
+                            key: ValueKey(r.id),
+                            children: [
+                              if (n > 0) const Divider(height: 1),
+                              SwipeToDelete(
+                                enabled: !selecting,
+                                ask: () => confirm(
+                                  context,
+                                  'Delete 1 rule?',
+                                  'Entries already added stay in your transactions.',
+                                ),
+                                onDelete: () => repo.deleteRecurring(r.id),
+                                child: _tile(context, repo, r),
+                              ),
+                            ],
+                          ),
                       ],
                     ),
                   ),
@@ -287,9 +302,7 @@ class _RecurringScreenState extends State<RecurringScreen> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: title,
-                  decoration: const InputDecoration(
-                    labelText: 'Title (e.g. Rent)',
-                  ),
+                  decoration: fieldDecoration(ctx, 'Title (e.g. Rent)'),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -297,10 +310,7 @@ class _RecurringScreenState extends State<RecurringScreen> {
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
-                  decoration: const InputDecoration(
-                    labelText: 'Amount',
-                    prefixText: '₹ ',
-                  ),
+                  decoration: fieldDecoration(ctx, 'Amount', prefixText: '₹ '),
                 ),
                 const SizedBox(height: 12),
                 AppDropdown<Frequency>(

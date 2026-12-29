@@ -22,7 +22,7 @@ An offline expense manager for Android. **Everything stays on the phone** — no
 - Search across notes, categories, accounts and amounts (the box grows out of the search button), with filters for time period, account, amount range and any number of categories (tick them, or Select all)
 - Recurring rules (daily / weekly / monthly / yearly) that post automatically when due; a monthly expense can instead be added on the 1st of its month, keeping its own date (it appears the first time the app is opened on or after the 1st, and counts in balances and budgets from then)
 - Bulk update of recurring rules: make active, pause, add on the 1st or on the due date, delete
-- Motion: Save turns into a spinner and tick, amounts roll, rows cascade in and fold away when deleted (all off when the phone asks for reduced motion); swipe a transaction left to delete it
+- Motion: Save turns into a spinner and tick, amounts roll, rows cascade in and fold away when deleted (all off when the phone asks for reduced motion); swipe a transaction, account, budget or recurring rule left to delete it
 - A repeat button on the Add page: save an entry and have it repeat daily / weekly / monthly / yearly
 - A daily reminder at 8:00 pm (on by default, changeable) that is skipped on days you have already added an entry
 - Reports for any month, year, custom date range or all time: total, a bar for each category (tap one to see the entries behind it), income and savings, monthly trend

@@ -1,9 +1,13 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 
 bool motionless(BuildContext context) =>
     MediaQuery.disableAnimationsOf(context);
 
-/// Text whose digits roll like an odometer when it changes. At rest it is one
+/// Text whose digits roll like an odometer when it changes, and again each
+/// time its screen is opened. At rest it is one
 /// plain [Text], so it reads, finds and wraps like any other.
 class RollingText extends StatefulWidget {
   final String text;
@@ -31,7 +35,7 @@ class _RollingTextState extends State<RollingText>
   // where each digit started, counted from the right so the units stay units
   List<double> _from = const [];
   bool _up = true;
-  bool _first = true;
+  bool _shown = false; // on screen: not a hidden tab or a covered page
   Duration _delay = Duration.zero;
 
   static int? _digit(String c) => int.tryParse(c);
@@ -76,10 +80,13 @@ class _RollingTextState extends State<RollingText>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_first) {
-      _first = false;
+    final shown = TickerMode.valuesOf(context).enabled;
+    if (shown && !_shown) {
+      _from = const []; // from zeros, as on the first visit
+      _up = true;
       _start();
     }
+    _shown = shown;
   }
 
   @override
@@ -234,4 +241,154 @@ class _CollapsingState extends State<Collapsing>
       child: FadeTransition(opacity: _size, child: widget.child),
     ),
   );
+}
+
+/// Drag a row left to delete it. It settles on a spring.
+class SwipeToDelete extends StatefulWidget {
+  static const spring = SpringDescription(mass: 1, stiffness: 400, damping: 28);
+  final Future<bool> Function() ask;
+  // may run after this row is gone: it must not use the row's context
+  final Future<void> Function() onDelete;
+  final bool fold; // false where the list folds vanished rows itself
+  final bool enabled;
+  final Widget child;
+  const SwipeToDelete({
+    super.key,
+    required this.ask,
+    required this.onDelete,
+    required this.child,
+    this.fold = true,
+    this.enabled = true,
+  });
+
+  @override
+  State<SwipeToDelete> createState() => _SwipeToDeleteState();
+}
+
+class _SwipeToDeleteState extends State<SwipeToDelete>
+    with SingleTickerProviderStateMixin {
+  // how far the row is moved; negative is left
+  late final _x = AnimationController.unbounded(vsync: this);
+  bool _busy = false; // asked or deleting: no more drags
+  bool _folding = false;
+
+  Future<void> _settle(double to, [double velocity = 0]) async {
+    if (motionless(context)) {
+      _x.value = to;
+      return;
+    }
+    await _x.animateWith(
+      SpringSimulation(
+        SwipeToDelete.spring,
+        _x.value,
+        to,
+        velocity,
+        tolerance: const Tolerance(distance: 0.5, velocity: 10),
+      ),
+    );
+    _x.value = to;
+  }
+
+  Future<void> _release(DragEndDetails d) async {
+    final width = context.size!.width;
+    final v = d.primaryVelocity ?? 0;
+    // far enough, or flicked left
+    // a flick back to the right cancels, however far it had gone
+    if (v > 700 || (v > -700 && -_x.value < width * 0.4)) {
+      _settle(0, v);
+      return;
+    }
+    _busy = true;
+    await _settle(-width, v);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final yes = await widget.ask();
+      if (!mounted) return;
+      if (!yes) return _back();
+      final delete = widget.onDelete;
+      var wait = Duration.zero;
+      if (widget.fold) {
+        if (!motionless(context)) wait = const Duration(milliseconds: 500);
+        setState(() => _folding = true);
+      }
+      // not tied to the animation: leaving the page must not drop the delete
+      if (wait > Duration.zero) await Future<void>.delayed(wait);
+      await delete();
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not delete.')),
+      );
+      if (mounted) _back();
+    }
+  }
+
+  void _back() {
+    setState(() => _folding = false);
+    _busy = false;
+    _settle(0);
+  }
+
+  @override
+  void dispose() {
+    _x.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final on = widget.enabled;
+    return Collapsing(
+      leaving: _folding,
+      child: GestureDetector(
+        onHorizontalDragUpdate: on
+            ? (d) {
+                if (!_busy) _x.value = min(0, _x.value + d.delta.dx);
+              }
+            : null,
+        onHorizontalDragEnd: on
+            ? (d) {
+                if (!_busy) _release(d);
+              }
+            : null,
+        onHorizontalDragCancel: on
+            ? () {
+                if (!_busy) _settle(0);
+              }
+            : null,
+        child: AnimatedBuilder(
+          animation: _x,
+          child: widget.child,
+          builder: (context, child) => Stack(
+            children: [
+              // only the strip the row has left, so it never shows through
+              if (_x.value < 0)
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  right: 0,
+                  width: -_x.value,
+                  child: ColoredBox(
+                    color: cs.errorContainer,
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: Alignment.centerRight,
+                        minWidth: 64,
+                        maxWidth: 64,
+                        child: Icon(
+                          Icons.delete_outline,
+                          color: cs.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Transform.translate(offset: Offset(_x.value, 0), child: child),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

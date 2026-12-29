@@ -385,7 +385,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(spending ? 'Total spent' : 'Total received', style: muted),
-                BigMoney(total, color: cs.onSurface, size: 30),
+                RollingMoney(total, color: cs.onSurface, size: 30),
               ],
             ),
             Text(

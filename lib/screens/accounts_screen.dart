@@ -8,6 +8,7 @@ import '../util.dart';
 import 'categories_screen.dart';
 import 'recurring_screen.dart';
 import 'app_dropdown.dart';
+import 'motion.dart';
 import 'widgets.dart';
 
 class AccountsScreen extends StatefulWidget {
@@ -170,77 +171,91 @@ class _AccountRowState extends State<_AccountRow> {
       key: Key('account-${a.id}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListTile(
-          onTap: _toggle,
-          contentPadding: const EdgeInsets.only(left: 16, right: 4),
-          horizontalTitleGap: 12,
-          leading: IconBox(accountTypes[a.type] ?? Icons.folder, color),
-          // large text: the balance drops to its own line, never squeezed
-          title: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            spacing: 8,
-            children: [
-              Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(text: a.name + (a.archived ? ' (archived)' : '')),
-                    if (a.isDefault)
-                      const WidgetSpan(
-                        alignment: PlaceholderAlignment.middle,
-                        child: Padding(
-                          padding: EdgeInsets.only(left: 4),
-                          child: Icon(
-                            Icons.star,
-                            size: 16,
-                            color: Colors.amber,
+        SwipeToDelete(
+          ask: () async {
+            if (!await _askDelete(context, a)) return false;
+            if (await repo.accountInUse(a.id)) {
+              if (context.mounted) toast(context, _inUse);
+              return false;
+            }
+            if (mounted) setState(() => _open = false);
+            return true;
+          },
+          onDelete: () => repo.deleteAccount(a.id),
+          child: ListTile(
+            onTap: _toggle,
+            contentPadding: const EdgeInsets.only(left: 16, right: 4),
+            horizontalTitleGap: 12,
+            leading: IconBox(accountTypes[a.type] ?? Icons.folder, color),
+            // large text: the balance drops to its own line, never squeezed
+            title: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              children: [
+                Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: a.name + (a.archived ? ' (archived)' : ''),
+                      ),
+                      if (a.isDefault)
+                        const WidgetSpan(
+                          alignment: PlaceholderAlignment.middle,
+                          child: Padding(
+                            padding: EdgeInsets.only(left: 4),
+                            child: Icon(
+                              Icons.star,
+                              size: 16,
+                              color: Colors.amber,
+                            ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-              ),
-              // shrinks rather than breaking a number across lines
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  money(widget.balance),
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: kTabularFigures,
+                    ],
                   ),
                 ),
-              ),
-            ],
-          ),
-          subtitle: Text(a.isDefault ? '${a.type} · Default' : a.type),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                key: Key('expand-${a.id}'),
-                tooltip: _open ? 'Hide transactions' : 'Show transactions',
-                visualDensity: VisualDensity.compact,
-                onPressed: _toggle,
-                icon: AnimatedRotation(
-                  turns: _open ? 0.5 : 0,
-                  duration: dur,
-                  curve: Curves.easeOutCubic,
-                  child: const Icon(Icons.expand_more),
+                // shrinks rather than breaking a number across lines
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    money(widget.balance),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
                 ),
-              ),
-              PopupMenuButton<String>(
-                key: Key('menu-${a.id}'),
-                tooltip: 'Account options',
-                onSelected: (v) => v == 'edit'
-                    ? showAccountEditor(context, a)
-                    : _deleteAccount(context, a),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete')),
-                ],
-              ),
-            ],
+              ],
+            ),
+            subtitle: Text(a.isDefault ? '${a.type} · Default' : a.type),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  key: Key('expand-${a.id}'),
+                  tooltip: _open ? 'Hide transactions' : 'Show transactions',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _toggle,
+                  icon: AnimatedRotation(
+                    turns: _open ? 0.5 : 0,
+                    duration: dur,
+                    curve: Curves.easeOutCubic,
+                    child: const Icon(Icons.expand_more),
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  key: Key('menu-${a.id}'),
+                  tooltip: 'Account options',
+                  onSelected: (v) => v == 'edit'
+                      ? showAccountEditor(context, a)
+                      : _deleteAccount(context, a),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    PopupMenuItem(value: 'delete', child: Text('Delete')),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
         AnimatedSize(
@@ -256,14 +271,17 @@ class _AccountRowState extends State<_AccountRow> {
   }
 }
 
+const _inUse = 'Account has transactions — archive it instead.';
+
+Future<bool> _askDelete(BuildContext context, Account a) =>
+    confirm(context, 'Delete account?', '"${a.name}" is removed.');
+
 /// Asks first. False if the user cancelled.
 Future<bool> _deleteAccount(BuildContext context, Account a) async {
   final repo = context.read<Repo>();
-  if (!await confirm(context, 'Delete account?', '"${a.name}" is removed.')) {
-    return false;
-  }
+  if (!await _askDelete(context, a)) return false;
   if (!await repo.deleteAccount(a.id) && context.mounted) {
-    toast(context, 'Account has transactions — archive it instead.');
+    toast(context, _inUse);
   }
   return true;
 }
@@ -285,7 +303,7 @@ class _BalanceHero extends StatelessWidget {
           'Total balance',
           style: TextStyle(fontSize: 13, color: Colors.white70),
         ),
-        BigMoney(total, color: Colors.white),
+        RollingMoney(total, color: Colors.white),
         if (held > 0) ...[
           const SizedBox(height: 8),
           ClipRRect(
@@ -349,7 +367,7 @@ Future<void> showAccountEditor(BuildContext context, Account? existing) async {
     context: context,
     isScrollControlled: true,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, set) => Padding(
+      builder: (ctx, set) => SingleChildScrollView(
         padding: EdgeInsets.fromLTRB(
           16,
           16,
@@ -366,7 +384,7 @@ Future<void> showAccountEditor(BuildContext context, Account? existing) async {
             const SizedBox(height: 12),
             TextField(
               controller: name,
-              decoration: const InputDecoration(labelText: 'Name'),
+              decoration: fieldDecoration(ctx, 'Name'),
               autofocus: true,
             ),
             const SizedBox(height: 12),
@@ -386,8 +404,9 @@ Future<void> showAccountEditor(BuildContext context, Account? existing) async {
                 decimal: true,
                 signed: true,
               ),
-              decoration: InputDecoration(
-                labelText: 'Opening balance',
+              decoration: fieldDecoration(
+                ctx,
+                'Opening balance',
                 prefixText: '₹ ',
                 errorText: openingError,
               ),

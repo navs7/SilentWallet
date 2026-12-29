@@ -11,7 +11,7 @@ class FakeRepo extends Repo {
   List<Tx> txs;
   FakeRepo({this.txs = const []});
 
-  bool failNext = false; // the next saveTx or deleteTx throws
+  bool failNext = false; // the next save or delete throws
   void _maybeFail() {
     if (!failNext) return;
     failNext = false;
@@ -109,6 +109,7 @@ class FakeRepo extends Repo {
 
   @override
   Future<void> deleteBudget(String id) async {
+    _maybeFail();
     budgets = budgets.where((b) => b.id != id).toList();
     notifyListeners();
   }
@@ -140,11 +141,13 @@ class FakeRepo extends Repo {
   }
 
   @override
+  Future<bool> accountInUse(String id) async =>
+      txs.any((t) => t.accountId == id || t.toAccountId == id) ||
+      recurring.any((r) => r.accountId == id);
+
+  @override
   Future<bool> deleteAccount(String id) async {
-    if (txs.any((t) => t.accountId == id || t.toAccountId == id) ||
-        recurring.any((r) => r.accountId == id)) {
-      return false; // in use, like the real one
-    }
+    if (await accountInUse(id)) return false; // like the real one
     accounts = accounts.where((a) => a.id != id).toList();
     notifyListeners();
     return true;

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../core/models.dart';
 import '../core/repo.dart';
 import '../util.dart';
+import 'app_dropdown.dart';
 import 'widgets.dart';
 
 /// The add / edit sheet for a category (shared by the Categories page and the
@@ -39,7 +40,7 @@ Future<void> showCategoryEditor(
             const SizedBox(height: 12),
             TextField(
               controller: name,
-              decoration: const InputDecoration(labelText: 'Name'),
+              decoration: fieldDecoration(ctx, 'Name'),
               autofocus: c == null,
             ),
             const SizedBox(height: 16),

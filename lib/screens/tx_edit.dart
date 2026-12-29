@@ -71,7 +71,7 @@ class _TxEditScreenState extends State<TxEditScreen>
   // Save button: 0 as drawn, 0.3 a spinning circle, 1 a tick
   late final _morph = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 600),
+    duration: const Duration(milliseconds: 1200),
   );
 
   @override

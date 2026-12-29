@@ -41,7 +41,6 @@ class _TxListScreenState extends State<TxListScreen>
   final _ctl = TextEditingController();
   final _focus = FocusNode();
   SearchFilters _filters = SearchFilters();
-  final _swiped = <String>{}; // removed by hand, so already off screen
   // 0 = search button only, 1 = search box fills the header row.
   late final AnimationController _expand = AnimationController(
     vsync: this,
@@ -97,7 +96,6 @@ class _TxListScreenState extends State<TxListScreen>
       _rows = rows;
     } else {
       _leaving.clear();
-      _swiped.clear();
       _rows = txs;
       _view = view;
       if (!_searching && _cascaded != _month) {
@@ -116,25 +114,7 @@ class _TxListScreenState extends State<TxListScreen>
   void _gone(String id) => setState(() {
     _rows?.removeWhere((t) => t.id == id);
     _leaving.remove(id);
-    _swiped.remove(id); // restored from a backup, it is an ordinary row again
   });
-
-  Future<void> _swipedAway(Tx t) async {
-    // out of the tree in this frame: a dismissed row may not be built again
-    setState(() => _leaving.add(t.id));
-    _swiped.add(t.id);
-    try {
-      await context.read<Repo>().deleteTx(t);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _leaving.remove(t.id);
-        _swiped.remove(t.id);
-        _futureKey = null; // read again: the row may have finished folding
-      });
-      toast(context, 'Could not delete.');
-    }
-  }
 
   /// Fades and lifts [child] in as the [n]th row of the cascade.
   Widget _dropIn(int n, Widget child, {bool slide = true}) {
@@ -164,37 +144,13 @@ class _TxListScreenState extends State<TxListScreen>
   }
 
   Widget _row(Tx t) {
-    final cs = Theme.of(context).colorScheme;
-    if (_swiped.contains(t.id)) {
-      // holds the row's place while it folds
-      return Material(
-        color: cs.errorContainer,
-        child: Visibility(
-          visible: false,
-          maintainSize: true,
-          maintainAnimation: true,
-          maintainState: true,
-          child: TxTile(tx: t),
-        ),
-      );
-    }
-    return Dismissible(
+    final repo = context.read<Repo>();
+    return SwipeToDelete(
       key: ValueKey('swipe-${t.id}'),
-      direction: DismissDirection.endToStart,
-      resizeDuration: null, // [Collapsing] does the folding
-      confirmDismiss: (_) =>
+      fold: false, // the list folds what vanishes
+      ask: () =>
           confirm(context, 'Delete transaction?', 'This cannot be undone.'),
-      onDismissed: (_) => _swipedAway(t),
-      background: ColoredBox(
-        color: cs.errorContainer,
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: Icon(Icons.delete_outline, color: cs.onErrorContainer),
-          ),
-        ),
-      ),
+      onDelete: () => repo.deleteTx(t),
       child: TxTile(tx: t),
     );
   }
@@ -577,7 +533,12 @@ class _MonthHero extends StatelessWidget {
                 money(expense, compact: true),
                 rolling: expense,
               ),
-              HeroStat('Income', money(income, compact: true), end: true),
+              HeroStat(
+                'Income',
+                money(income, compact: true),
+                rolling: income,
+                end: true,
+              ),
             ],
           ),
         ],

@@ -165,11 +165,17 @@ TextStyle _bigStyle(double size, Color color) => TextStyle(
 TextStyle _paiseStyle(double size, Color color) =>
     TextStyle(fontSize: size * 0.6, color: color.withValues(alpha: 0.65));
 
-/// [BigMoney] whose digits roll when the amount changes.
+/// "₹39,035.50" with the paise drawn smaller; its digits roll when it changes.
 class RollingMoney extends StatelessWidget {
   final int paise;
   final Color color;
-  const RollingMoney(this.paise, {super.key, required this.color});
+  final double size;
+  const RollingMoney(
+    this.paise, {
+    super.key,
+    required this.color,
+    this.size = 36,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -179,37 +185,10 @@ class RollingMoney extends StatelessWidget {
       alignment: Alignment.centerLeft,
       child: RollingText(
         s,
-        value: paise,
-        style: _bigStyle(36, color),
-        minorFrom: s.lastIndexOf('.'),
-        minorStyle: _paiseStyle(36, color),
-      ),
-    );
-  }
-}
-
-/// "₹39,035.50" with the paise drawn smaller.
-class BigMoney extends StatelessWidget {
-  final int paise;
-  final Color color;
-  final double size;
-  const BigMoney(this.paise, {super.key, required this.color, this.size = 36});
-
-  @override
-  Widget build(BuildContext context) {
-    final s = money(paise);
-    final dot = s.lastIndexOf('.');
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.centerLeft,
-      child: Text.rich(
-        TextSpan(
-          text: s.substring(0, dot),
-          children: [
-            TextSpan(text: s.substring(dot), style: _paiseStyle(size, color)),
-          ],
-        ),
+        value: paise.abs(),
         style: _bigStyle(size, color),
+        minorFrom: s.lastIndexOf('.'),
+        minorStyle: _paiseStyle(size, color),
       ),
     );
   }
@@ -260,13 +239,13 @@ class HeroStat extends StatelessWidget {
   final String label;
   final String value;
   final bool end;
-  final int? rolling; // the amount in [value]: its digits roll when it changes
+  final int rolling; // the amount in [value]: its digits roll when it changes
   const HeroStat(
     this.label,
     this.value, {
     super.key,
     this.end = false,
-    this.rolling,
+    required this.rolling,
   });
 
   @override
@@ -274,14 +253,15 @@ class HeroStat extends StatelessWidget {
     crossAxisAlignment: end ? CrossAxisAlignment.end : CrossAxisAlignment.start,
     children: [
       Text(label, style: const TextStyle(fontSize: 12, color: Colors.white70)),
-      if (rolling case final amount?)
-        RollingText(
+      // a long amount shrinks rather than being cut
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: RollingText(
           value,
-          value: amount,
+          value: rolling,
           style: _statStyle.copyWith(color: Colors.white),
-        )
-      else
-        Text(value, style: _statStyle),
+        ),
+      ),
     ],
   );
 }

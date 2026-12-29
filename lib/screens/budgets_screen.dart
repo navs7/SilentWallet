@@ -9,6 +9,7 @@ import '../theme.dart';
 import '../util.dart';
 import 'limit_slider.dart';
 import 'app_dropdown.dart';
+import 'motion.dart';
 import 'widgets.dart';
 
 String _name(Repo repo, Budget b) => b.isOverall
@@ -266,8 +267,9 @@ class _BudgetCard extends StatelessWidget {
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
-          child: Text(
+          child: RollingText(
             _status(spent, limit),
+            value: (limit - spent).abs(),
             style: TextStyle(
               fontSize: 32,
               fontWeight: FontWeight.w700,
@@ -295,10 +297,17 @@ class _BudgetCard extends StatelessWidget {
                 'Spent',
                 '${money(spent, compact: true)} of '
                     '${money(limit, compact: true)}',
+                rolling: spent,
               ),
             ),
+            const SizedBox(width: 12),
             if (spent < limit)
-              HeroStat('Per day', money(perDay, compact: true), end: true),
+              HeroStat(
+                'Per day',
+                money(perDay, compact: true),
+                rolling: perDay,
+                end: true,
+              ),
           ],
         ),
       ],
@@ -363,75 +372,83 @@ class _BudgetRowState extends State<_BudgetRow> {
       key: Key('budget-${budget.id}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListTile(
-          onTap: _toggle,
-          minVerticalPadding: 10,
-          contentPadding: const EdgeInsets.only(left: 16, right: 4),
-          horizontalTitleGap: 12,
-          leading: IconBox(
-            budget.note != null ? Icons.notes : c?.iconData ?? Icons.category,
-            color,
-          ),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconButton(
-                key: Key('expand-${budget.id}'),
-                tooltip: _open ? 'Hide expenses' : 'Show expenses',
-                visualDensity: VisualDensity.compact,
-                onPressed: _toggle,
-                icon: AnimatedRotation(
-                  turns: _open ? 0.5 : 0,
-                  duration: dur,
-                  curve: Curves.easeOutCubic,
-                  child: const Icon(Icons.expand_more),
-                ),
-              ),
-              _BudgetMenu(budget),
-            ],
-          ),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // large text: the amount drops to its own line, never squeezed
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                spacing: 8,
-                children: [
-                  Text(
-                    _name(repo, budget),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+        SwipeToDelete(
+          ask: () async {
+            final yes = await _askDelete(context);
+            if (yes && mounted) setState(() => _open = false);
+            return yes;
+          },
+          onDelete: () => repo.deleteBudget(budget.id),
+          child: ListTile(
+            onTap: _toggle,
+            minVerticalPadding: 10,
+            contentPadding: const EdgeInsets.only(left: 16, right: 4),
+            horizontalTitleGap: 12,
+            leading: IconBox(
+              budget.note != null ? Icons.notes : c?.iconData ?? Icons.category,
+              color,
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  key: Key('expand-${budget.id}'),
+                  tooltip: _open ? 'Hide expenses' : 'Show expenses',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _toggle,
+                  icon: AnimatedRotation(
+                    turns: _open ? 0.5 : 0,
+                    duration: dur,
+                    curve: Curves.easeOutCubic,
+                    child: const Icon(Icons.expand_more),
                   ),
-                  Text(
-                    _status(spent, limit),
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: kTabularFigures,
-                      color: state,
+                ),
+                _BudgetMenu(budget),
+              ],
+            ),
+            title: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // large text: the amount drops to its own line, never squeezed
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 8,
+                  children: [
+                    Text(
+                      _name(repo, budget),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                ],
-              ),
-              _bar(
-                spent,
-                limit,
-                widget.pace,
-                color: state ?? cs.primary,
-                track: cs.outlineVariant,
-                mark: cs.onSurface,
-              ),
-              Text(
-                '${money(spent, compact: true)} of '
-                '${money(limit, compact: true)}'
-                '${warning == null ? '' : ' · $warning'}',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontFeatures: kTabularFigures,
-                  color: state ?? cs.onSurfaceVariant,
+                    Text(
+                      _status(spent, limit),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: kTabularFigures,
+                        color: state,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                _bar(
+                  spent,
+                  limit,
+                  widget.pace,
+                  color: state ?? cs.primary,
+                  track: cs.outlineVariant,
+                  mark: cs.onSurface,
+                ),
+                Text(
+                  '${money(spent, compact: true)} of '
+                  '${money(limit, compact: true)}'
+                  '${warning == null ? '' : ' · $warning'}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontFeatures: kTabularFigures,
+                    color: state ?? cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         AnimatedSize(
@@ -468,14 +485,13 @@ class _BudgetMenu extends StatelessWidget {
   );
 }
 
+Future<bool> _askDelete(BuildContext context) =>
+    confirm(context, 'Delete budget?', 'Your transactions stay as they are.');
+
 /// Asks first. True once the budget is gone.
 Future<bool> _confirmDelete(BuildContext context, Budget b) async {
   final repo = context.read<Repo>();
-  final ok = await confirm(
-    context,
-    'Delete budget?',
-    'Your transactions stay as they are.',
-  );
+  final ok = await _askDelete(context);
   if (ok) await repo.deleteBudget(b.id);
   return ok;
 }
@@ -655,8 +671,9 @@ class _BudgetEditorState extends State<_BudgetEditor> {
               TextField(
                 key: const Key('budget-note'),
                 controller: _note,
-                decoration: const InputDecoration(
-                  labelText: 'Word in the note',
+                decoration: fieldDecoration(
+                  context,
+                  'Word in the note',
                   helperText: 'Counts every expense whose note contains it',
                 ),
                 onChanged: (_) => setState(() {}),

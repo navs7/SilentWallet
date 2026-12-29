@@ -250,10 +250,10 @@ class _FilterSheetState extends State<_FilterSheet> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: const InputDecoration(
-                      labelText: 'Min',
+                    decoration: fieldDecoration(
+                      context,
+                      'Min',
                       prefixText: '₹ ',
-                      border: OutlineInputBorder(),
                     ),
                   ),
                 ),
@@ -268,10 +268,10 @@ class _FilterSheetState extends State<_FilterSheet> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: const InputDecoration(
-                      labelText: 'Max',
+                    decoration: fieldDecoration(
+                      context,
+                      'Max',
                       prefixText: '₹ ',
-                      border: OutlineInputBorder(),
                     ),
                   ),
                 ),
