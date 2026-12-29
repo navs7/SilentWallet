@@ -11,6 +11,13 @@ class FakeRepo extends Repo {
   List<Tx> txs;
   FakeRepo({this.txs = const []});
 
+  bool failNext = false; // the next saveTx or deleteTx throws
+  void _maybeFail() {
+    if (!failNext) return;
+    failNext = false;
+    throw Exception('disk full');
+  }
+
   @override
   Future<List<Tx>> allTx() async =>
       [...txs]..sort((a, b) => b.date.compareTo(a.date));
@@ -64,6 +71,7 @@ class FakeRepo extends Repo {
 
   @override
   Future<void> saveTx(Tx t) async {
+    _maybeFail();
     saved.add(t);
     txs = [...txs.where((x) => x.id != t.id), t];
     hasData = true;
@@ -77,6 +85,13 @@ class FakeRepo extends Repo {
   Future<void> saveRecurring(Recurring r) async {
     savedRules.add(r);
     recurring = [...recurring.where((x) => x.id != r.id), r];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> deleteTx(Tx t) async {
+    _maybeFail();
+    txs = [...txs.where((x) => x.id != t.id)];
     notifyListeners();
   }
 

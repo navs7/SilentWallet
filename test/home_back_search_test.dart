@@ -97,6 +97,242 @@ void main() {
   final thisMonth = DateTime(now.year, now.month, 5);
   final longAgo = DateTime(now.year - 1, 3, 12);
 
+  group('motion', () {
+    final txs = [
+      sampleTx('1', thisMonth, note: 'Coffee', paise: 12000),
+      sampleTx('2', thisMonth, note: 'Bus', paise: 3000),
+      sampleTx(
+        '3',
+        DateTime(now.year, now.month, 4),
+        note: 'Rent',
+        paise: 50000,
+      ),
+    ];
+    Finder row(String id) => find.byKey(Key('tx-row-$id'));
+    double shown(WidgetTester t, String id) => t
+        .widgetList<FadeTransition>(
+          find.ancestor(of: row(id), matching: find.byType(FadeTransition)),
+        )
+        .fold(1.0, (o, f) => o * f.opacity.value);
+    Finder inHero(String text) => find.descendant(
+      of: find.byKey(const Key('month-hero')),
+      matching: find.text(text),
+    );
+    Future<void> frames(WidgetTester t, int ms) async {
+      for (var i = 0; i < ms ~/ 20; i++) {
+        await t.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    Future<void> swipe(WidgetTester t, String id) async {
+      await t.drag(row(id), const Offset(-320, 0));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('rows cascade in on a new month, not after a save', (t) async {
+      final repo = await _pumpHome(t, txs: txs);
+      await t.tap(find.byIcon(Icons.chevron_left));
+      await t.pumpAndSettle();
+      await t.tap(find.byIcon(Icons.chevron_right));
+      await frames(t, 100);
+      expect(shown(t, '1'), greaterThan(shown(t, '3')));
+      expect(shown(t, '3'), lessThan(1));
+      await t.pumpAndSettle();
+      expect(shown(t, '3'), 1);
+      await repo.saveTx(sampleTx('4', thisMonth, note: 'Tea', paise: 1000));
+      await t.pump();
+      await t.pump();
+      expect(shown(t, '4'), 1);
+    });
+
+    testWidgets('swipe asks first; Delete folds the row away', (t) async {
+      final repo = await _pumpHome(t, txs: txs);
+      await swipe(t, '1');
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(row('1'), findsOneWidget);
+      expect(repo.txs, hasLength(3));
+      for (final id in ['1', '3']) {
+        // the second is the only entry of its day
+        await swipe(t, id);
+        await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull);
+        expect(row(id), findsNothing);
+      }
+      expect(repo.txs.single.id, '2');
+      expect(inHero('₹30.00'), findsOneWidget);
+    });
+
+    testWidgets('a swiped entry that is restored is an ordinary row', (
+      t,
+    ) async {
+      final repo = await _pumpHome(t, txs: txs);
+      await swipe(t, '1');
+      await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await t.pumpAndSettle();
+      await repo.saveTx(txs.first);
+      await t.pumpAndSettle();
+      await t.tap(row('1'));
+      await t.pumpAndSettle();
+      expect(find.byType(TxEditScreen), findsOneWidget);
+    });
+
+    testWidgets('behind the lock nothing plays; it starts on unlock', (
+      t,
+    ) async {
+      await _pumpHome(t, txs: txs);
+      final lock = t.element(find.byType(HomeScreen)).read<LockController>();
+      lock.locked = true;
+      await t.tap(find.byIcon(Icons.chevron_left));
+      await t.pumpAndSettle();
+      expect(
+        find.text('No transactions this month.\nTap + to record one.'),
+        findsNothing,
+      );
+      expect(row('1'), findsOneWidget); // the new month is not read yet
+      lock.locked = false;
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      lock.notifyListeners();
+      await t.pumpAndSettle();
+      expect(row('1'), findsNothing);
+    });
+
+    testWidgets('with animations off everything is immediate', (t) async {
+      t.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(t.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final repo = await _pumpHome(t, txs: txs);
+      await t.tap(find.byIcon(Icons.chevron_left));
+      await t.pumpAndSettle();
+      await t.tap(find.byIcon(Icons.chevron_right));
+      await t.pump();
+      await t.pump();
+      expect(shown(t, '3'), 1);
+      await swipe(t, '1');
+      await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await t.pumpAndSettle();
+      expect(row('1'), findsNothing);
+      expect(inHero('₹530.00'), findsOneWidget);
+      await t.tap(find.byType(FloatingActionButton));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('pad-5')));
+      await t.tap(find.byKey(const Key('pad-done')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(find.byType(TxEditScreen), findsNothing);
+      expect(repo.saved, hasLength(1));
+    });
+
+    testWidgets('a delete from the edit screen folds on return', (t) async {
+      await _pumpHome(t, txs: txs);
+      await t.tap(row('1'));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('delete-button')));
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await frames(t, 400);
+      expect(row('1'), findsOneWidget); // still folding
+      await t.pumpAndSettle();
+      expect(row('1'), findsNothing);
+    });
+
+    testWidgets('the top card rolls after a change, then reads as text', (
+      t,
+    ) async {
+      final handle = t.ensureSemantics();
+      final repo = await _pumpHome(t, txs: txs);
+      expect(inHero('₹650.00'), findsOneWidget);
+      await repo.saveTx(sampleTx('4', thisMonth, paise: 1000));
+      await t.pump();
+      await t.pump();
+      await frames(t, 300);
+      expect(inHero('₹660.00'), findsNothing); // mid-roll
+      expect(find.bySemanticsLabel(RegExp('₹660.00')), findsOneWidget);
+      await t.pumpAndSettle();
+      expect(inHero('₹660.00'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('Save shows a tick; back meanwhile keeps Home', (t) async {
+      final repo = await _pumpHome(t);
+      Future<void> save() async {
+        await t.tap(find.byType(FloatingActionButton));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('pad-5')));
+        await t.tap(find.byKey(const Key('pad-done')));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Save'));
+      }
+
+      await save();
+      await frames(t, 560);
+      expect(find.byKey(const Key('saved-tick')), findsOneWidget);
+      await t.pumpAndSettle();
+      expect(find.byType(TxEditScreen), findsNothing);
+      await save();
+      await t.pump(const Duration(milliseconds: 100));
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(repo.saved, hasLength(2));
+    });
+
+    testWidgets('a failed save can be retried, storing one entry', (t) async {
+      final repo = await _pumpHome(t);
+      repo.failNext = true;
+      await t.tap(find.byType(FloatingActionButton));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('pad-5')));
+      await t.tap(find.byKey(const Key('pad-done')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(find.byType(TxEditScreen), findsOneWidget);
+      // the error message covers Save until it goes
+      await t.pump(const Duration(seconds: 5));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(find.byType(TxEditScreen), findsNothing);
+      expect(repo.txs, hasLength(1));
+    });
+
+    testWidgets('a failed swipe delete brings the row back', (t) async {
+      final repo = await _pumpHome(t, txs: txs);
+      repo.failNext = true;
+      await swipe(t, '1');
+      await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await t.pumpAndSettle();
+      expect(row('1'), findsOneWidget);
+      expect(shown(t, '1'), 1);
+      expect(repo.txs, hasLength(3));
+    });
+
+    testWidgets('a row deleted off screen is not seen folding', (t) async {
+      // one a day: blocks far down the list are not built until scrolled to
+      final many = [
+        for (var d = 1; d <= 28; d++)
+          sampleTx('m$d', DateTime(now.year, now.month, d), paise: 100),
+      ];
+      final repo = await _pumpHome(t, txs: many);
+      await repo.deleteTx(many.first); // the oldest, at the bottom
+      await t.pumpAndSettle();
+      final scroll = t
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      // the far end moves as rows are built
+      for (var i = 0; i < 3; i++) {
+        scroll.jumpTo(scroll.maxScrollExtent);
+        await t.pump();
+      }
+      expect(row('m2'), findsOneWidget);
+      expect(row('m1'), findsNothing);
+    });
+  });
+
   group('search covers all dates and more than notes', () {
     final txs = [
       sampleTx('1', thisMonth, note: 'Coffee', paise: 12000, categoryId: 'e0'),

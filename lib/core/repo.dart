@@ -313,8 +313,14 @@ class Repo extends ChangeNotifier {
 
   Future<void> deleteTx(Tx t) async {
     await db.delete('transactions', where: 'id=?', whereArgs: [t.id]);
-    if (t.receipt != null) await deleteReceipt(t.receipt!);
     notifyListeners();
+    if (t.receipt != null) {
+      try {
+        await deleteReceipt(t.receipt!);
+      } catch (_) {
+        // the entry is deleted; only its photo file stays behind
+      }
+    }
   }
 
   Future<List<Tx>> txBetween(

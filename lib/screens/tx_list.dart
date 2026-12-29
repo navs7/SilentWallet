@@ -7,10 +7,12 @@ import 'package:provider/provider.dart';
 import '../core/models.dart';
 import '../core/repo.dart';
 import '../core/search.dart';
+import '../services/lock.dart';
 import '../theme.dart';
 import '../util.dart';
 import 'search_filter_sheet.dart';
 import 'tx_edit.dart';
+import 'motion.dart';
 import 'widgets.dart';
 
 class TxListScreen extends StatefulWidget {
@@ -22,16 +24,24 @@ class TxListScreen extends StatefulWidget {
 }
 
 class _TxListScreenState extends State<TxListScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   String _search = ''; // what is typed
   String _query = ''; // what is searched: the typing, once it pauses
   Timer? _pause;
-  Future<List<Tx>>? _future;
   Object? _futureKey;
+  // What the list shows. Entries in [_leaving] are deleted and folding away.
+  List<Tx>? _rows;
+  Object? _view; // which month or search [_rows] answers
+  final _leaving = <String>{};
+  // rows drop in one after another on the first load and on a new month
+  static const _step = 40, _fade = 240, _staggered = 14;
+  late final _cascade = AnimationController(vsync: this, value: 1);
+  DateTime? _cascaded;
   final _ctl = TextEditingController();
   final _focus = FocusNode();
   SearchFilters _filters = SearchFilters();
+  final _swiped = <String>{}; // removed by hand, so already off screen
   // 0 = search button only, 1 = search box fills the header row.
   late final AnimationController _expand = AnimationController(
     vsync: this,
@@ -51,6 +61,7 @@ class _TxListScreenState extends State<TxListScreen>
   void dispose() {
     widget.searchOpen.removeListener(_onSearchFlag);
     _pause?.cancel();
+    _cascade.dispose();
     _expand.dispose();
     _ctl.dispose();
     _focus.dispose();
@@ -69,6 +80,123 @@ class _TxListScreenState extends State<TxListScreen>
         _focus.unfocus();
       }
     });
+  }
+
+  void _show(List<Tx> txs, Object view) {
+    final old = _rows;
+    if (old != null && view == _view) {
+      // same question, fewer answers: keep the deleted ones while they fold
+      final kept = {for (final t in txs) t.id};
+      _leaving.removeAll(kept);
+      final rows = [...txs];
+      for (final (i, t) in old.indexed) {
+        if (kept.contains(t.id)) continue;
+        _leaving.add(t.id);
+        rows.insert(i < rows.length ? i : rows.length, t);
+      }
+      _rows = rows;
+    } else {
+      _leaving.clear();
+      _swiped.clear();
+      _rows = txs;
+      _view = view;
+      if (!_searching && _cascaded != _month) {
+        _cascaded = _month;
+        final n = txs.length.clamp(1, _staggered);
+        _cascade.duration = Duration(milliseconds: _step * (n - 1) + _fade);
+        if (motionless(context)) {
+          _cascade.value = 1;
+        } else {
+          _cascade.forward(from: 0);
+        }
+      }
+    }
+  }
+
+  void _gone(String id) => setState(() {
+    _rows?.removeWhere((t) => t.id == id);
+    _leaving.remove(id);
+    _swiped.remove(id); // restored from a backup, it is an ordinary row again
+  });
+
+  Future<void> _swipedAway(Tx t) async {
+    // out of the tree in this frame: a dismissed row may not be built again
+    setState(() => _leaving.add(t.id));
+    _swiped.add(t.id);
+    try {
+      await context.read<Repo>().deleteTx(t);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _leaving.remove(t.id);
+        _swiped.remove(t.id);
+        _futureKey = null; // read again: the row may have finished folding
+      });
+      toast(context, 'Could not delete.');
+    }
+  }
+
+  /// Fades and lifts [child] in as the [n]th row of the cascade.
+  Widget _dropIn(int n, Widget child, {bool slide = true}) {
+    final total = _cascade.duration?.inMilliseconds ?? _fade;
+    final from = n >= _staggered ? 0 : n * _step;
+    // drive, not CurvedAnimation: nothing to dispose on every rebuild
+    final a = _cascade.drive(
+      CurveTween(
+        curve: Interval(
+          (from / total).clamp(0.0, 1.0),
+          n >= _staggered ? 1 : ((from + _fade) / total).clamp(0.0, 1.0),
+          curve: Curves.easeOutCubic,
+        ),
+      ),
+    );
+    if (!slide) return FadeTransition(opacity: a, child: child);
+    return FadeTransition(
+      opacity: a,
+      child: SlideTransition(
+        position: Tween(
+          begin: const Offset(0, 0.2),
+          end: Offset.zero,
+        ).animate(a),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _row(Tx t) {
+    final cs = Theme.of(context).colorScheme;
+    if (_swiped.contains(t.id)) {
+      // holds the row's place while it folds
+      return Material(
+        color: cs.errorContainer,
+        child: Visibility(
+          visible: false,
+          maintainSize: true,
+          maintainAnimation: true,
+          maintainState: true,
+          child: TxTile(tx: t),
+        ),
+      );
+    }
+    return Dismissible(
+      key: ValueKey('swipe-${t.id}'),
+      direction: DismissDirection.endToStart,
+      resizeDuration: null, // [Collapsing] does the folding
+      confirmDismiss: (_) =>
+          confirm(context, 'Delete transaction?', 'This cannot be undone.'),
+      onDismissed: (_) => _swipedAway(t),
+      background: ColoredBox(
+        color: cs.errorContainer,
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 20),
+            child: Icon(Icons.delete_outline, color: cs.onErrorContainer),
+          ),
+        ),
+      ),
+      child: TxTile(tx: t),
+    );
   }
 
   void _shift(int d) =>
@@ -211,129 +339,142 @@ class _TxListScreenState extends State<TxListScreen>
     final range = monthRange(_month);
     final hasQuery =
         _searching && (_query.trim().isNotEmpty || _filters.isActive);
-    // One query per change of what is asked, not one per rebuild.
+    // One query per change of what is asked, not one per rebuild. A covered
+    // page waits, so what changed is seen changing on return.
     final key = (repo.version, _month, _searching, _query, _filters);
-    if (_futureKey != key) {
+    // nothing is read behind the lock screen, so the motion is seen
+    final locked = context.watch<LockController?>()?.locked ?? false;
+    if (!locked &&
+        _futureKey != key &&
+        (_rows == null || TickerMode.valuesOf(context).enabled)) {
       _futureKey = key;
-      _future = hasQuery
-          ? repo.search(_query, filters: _filters) // every date unless filtered
-          : _searching
-          ? Future.value(const <Tx>[])
-          : repo.txBetween(range.from, range.to);
+      final view = (_month, _searching, _query, _filters);
+      (hasQuery
+              ? repo.search(_query, filters: _filters) // any date unless set
+              : _searching
+              ? Future.value(const <Tx>[])
+              : repo.txBetween(range.from, range.to))
+          .then((txs) {
+            if (mounted && _futureKey == key) setState(() => _show(txs, view));
+          });
     }
-    final future = _future!;
 
-    return FutureBuilder<List<Tx>>(
-      future: future,
-      builder: (context, snap) {
-        final txs = snap.data ?? const <Tx>[];
-        var income = 0, expense = 0;
-        for (final t in txs) {
-          if (t.type == TxType.income) income += t.amount;
-          if (t.type == TxType.expense) expense += t.amount;
-        }
-        final groups = <DateTime, List<Tx>>{};
-        for (final t in txs) {
-          groups.putIfAbsent(dayOf(t.date), () => []).add(t);
-        }
-        final days = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+    final rows = _rows ?? const <Tx>[];
+    var income = 0, expense = 0, count = 0;
+    for (final t in rows) {
+      if (_leaving.contains(t.id)) continue;
+      count++;
+      if (t.type == TxType.income) income += t.amount;
+      if (t.type == TxType.expense) expense += t.amount;
+    }
+    final groups = <DateTime, List<Tx>>{};
+    for (final t in rows) {
+      groups.putIfAbsent(dayOf(t.date), () => []).add(t);
+    }
+    final days = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+    final order = <String, int>{}; // each row's turn in the cascade
+    for (final d in days) {
+      for (final t in groups[d]!) {
+        order[t.id] = order.length;
+      }
+    }
 
-        return CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
+    return CustomScrollView(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+            child: _header(range),
+          ),
+        ),
+        if (_searching && _filters.isActive)
+          SliverToBoxAdapter(
+            child: FilterChips(
+              filters: _filters,
+              onChanged: (f) => setState(() => _filters = f),
+            ),
+          ),
+        if (!_searching)
+          SliverToBoxAdapter(
+            child: _MonthHero(month: _month, income: income, expense: expense),
+          ),
+        if (hasQuery) ...[
+          SliverToBoxAdapter(
+            child: Card(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                child: _header(range),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: Row(
+                  children: [
+                    _Stat('Income', income, AppColors.of(context).income),
+                    _Stat(
+                      'Expense',
+                      expense,
+                      Theme.of(context).colorScheme.onSurface,
+                    ),
+                    _Stat(
+                      'Net',
+                      income - expense,
+                      Theme.of(context).colorScheme.primary,
+                    ),
+                  ],
+                ),
               ),
             ),
-            if (_searching && _filters.isActive)
-              SliverToBoxAdapter(
-                child: FilterChips(
-                  filters: _filters,
-                  onChanged: (f) => setState(() => _filters = f),
+          ),
+          if (hasQuery && _rows != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 2, 14, 0),
+                child: Text(
+                  '$count result${count == 1 ? '' : 's'}${_filters.hasPeriod ? '' : ' across all dates'}',
+                  style: Theme.of(context).textTheme.labelMedium,
                 ),
               ),
-            if (!_searching)
-              SliverToBoxAdapter(
-                child: _MonthHero(
-                  month: _month,
-                  income: income,
-                  expense: expense,
-                ),
+            ),
+        ],
+        if (_rows != null && rows.isEmpty && (!_searching || hasQuery))
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Text(
+                hasQuery
+                    ? (_search.trim().isEmpty
+                          ? 'No transactions match these filters.'
+                          : 'No transactions match "${_search.trim()}".')
+                    : 'No transactions this month.\nTap + to record one.',
+                textAlign: TextAlign.center,
               ),
-            if (hasQuery) ...[
-              SliverToBoxAdapter(
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      children: [
-                        _Stat('Income', income, AppColors.of(context).income),
-                        _Stat(
-                          'Expense',
-                          expense,
-                          Theme.of(context).colorScheme.onSurface,
-                        ),
-                        _Stat(
-                          'Net',
-                          income - expense,
-                          Theme.of(context).colorScheme.primary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (hasQuery && snap.hasData)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 2, 14, 0),
-                    child: Text(
-                      '${txs.length} result${txs.length == 1 ? '' : 's'}${_filters.hasPeriod ? '' : ' across all dates'}',
-                      style: Theme.of(context).textTheme.labelMedium,
-                    ),
-                  ),
-                ),
-            ],
-            if (snap.hasData && txs.isEmpty && (!_searching || hasQuery))
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(
-                  child: Text(
-                    hasQuery
-                        ? (_search.trim().isEmpty
-                              ? 'No transactions match these filters.'
-                              : 'No transactions match "${_search.trim()}".')
-                        : 'No transactions this month.\nTap + to record one.',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-            SliverList.builder(
-              itemCount: days.length,
-              itemBuilder: (context, i) {
-                final d = days[i];
-                final list = groups[d]!;
-                var net = 0;
-                for (final t in list) {
-                  if (t.type == TxType.income) net += t.amount;
-                  if (t.type == TxType.expense) net -= t.amount;
-                }
-                final headStyle = Theme.of(context).textTheme.titleSmall
-                    ?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    );
-                // search results span years, so they keep the year
-                final near = dayLabel(d);
-                final label =
-                    _searching || near == 'Today' || near == 'Yesterday'
-                    ? near
-                    : DateFormat('EEE, d MMM').format(d);
-                return Column(
+            ),
+          ),
+        SliverList.builder(
+          itemCount: days.length,
+          itemBuilder: (context, i) {
+            final d = days[i];
+            final list = groups[d]!;
+            var net = 0;
+            for (final t in list) {
+              if (_leaving.contains(t.id)) continue;
+              if (t.type == TxType.income) net += t.amount;
+              if (t.type == TxType.expense) net -= t.amount;
+            }
+            final headStyle = Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            );
+            // search results span years, so they keep the year
+            final near = dayLabel(d);
+            final label = _searching || near == 'Today' || near == 'Yesterday'
+                ? near
+                : DateFormat('EEE, d MMM').format(d);
+            return Collapsing(
+              key: ValueKey(d),
+              leaving: list.every((t) => _leaving.contains(t.id)),
+              child: _dropIn(
+                order[list.first.id]!,
+                Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Padding(
@@ -358,21 +499,34 @@ class _TxListScreenState extends State<TxListScreen>
                       clipBehavior: Clip.antiAlias,
                       child: Column(
                         children: [
-                          for (final (n, t) in list.indexed) ...[
-                            if (n > 0) const Divider(height: 1),
-                            TxTile(tx: t),
-                          ],
+                          for (final (n, t) in list.indexed)
+                            Collapsing(
+                              key: ValueKey(t.id),
+                              leaving: _leaving.contains(t.id),
+                              onGone: () => _gone(t.id),
+                              child: _dropIn(
+                                order[t.id]!,
+                                Column(
+                                  children: [
+                                    if (n > 0) const Divider(height: 1),
+                                    _row(t),
+                                  ],
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
                   ],
-                );
-              },
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 76)),
-          ],
-        );
-      },
+                ),
+                // a tall block must not lurch; its rows already slide
+                slide: false,
+              ),
+            );
+          },
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 76)),
+      ],
     );
   }
 }
@@ -404,7 +558,7 @@ class _MonthHero extends StatelessWidget {
           label,
           style: const TextStyle(fontSize: 13, color: Colors.white70),
         ),
-        BigMoney(income == 0 ? expense : left.abs(), color: Colors.white),
+        RollingMoney(income == 0 ? expense : left.abs(), color: Colors.white),
         if (income > 0) ...[
           const SizedBox(height: 8),
           LinearProgressIndicator(
@@ -418,7 +572,11 @@ class _MonthHero extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              HeroStat('Spent', money(expense, compact: true)),
+              HeroStat(
+                'Spent',
+                money(expense, compact: true),
+                rolling: expense,
+              ),
               HeroStat('Income', money(income, compact: true), end: true),
             ],
           ),

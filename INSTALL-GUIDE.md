@@ -43,6 +43,7 @@ It has no internet permission, no account, no ads and no cloud. Nothing you ente
 | Automatically record rent, subscriptions, salary | **Accounts** tab → **Recurring expenses** |
 | Have a monthly expense added on the 1st (it keeps its own date) | Switch on **Add on the 1st of the month** in the repeat sheet or the recurring rule |
 | Change or delete several recurring rules at once | **Recurring expenses** → ⋮ → **Bulk update** |
+| Delete a transaction quickly | **Transactions** tab → swipe the row left → **Delete** |
 | Get a daily reminder to add entries | **More → Daily reminder** (on by default at 8:00 pm; skipped if you already added an entry that day; you can change the time or turn it off) |
 
 ## 4. ⚠ Back up regularly — this is important

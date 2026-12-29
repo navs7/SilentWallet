@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import '../core/models.dart';
 import '../theme.dart';
 import '../util.dart';
+import 'motion.dart';
 import 'tx_list.dart' show TxTile;
 
 /// A category's icon on a soft rounded square of its own colour.
@@ -153,6 +154,40 @@ class TileGrid extends StatelessWidget {
   );
 }
 
+TextStyle _bigStyle(double size, Color color) => TextStyle(
+  fontSize: size,
+  fontWeight: FontWeight.w700,
+  letterSpacing: -1,
+  color: color,
+  fontFeatures: kTabularFigures,
+);
+
+TextStyle _paiseStyle(double size, Color color) =>
+    TextStyle(fontSize: size * 0.6, color: color.withValues(alpha: 0.65));
+
+/// [BigMoney] whose digits roll when the amount changes.
+class RollingMoney extends StatelessWidget {
+  final int paise;
+  final Color color;
+  const RollingMoney(this.paise, {super.key, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = money(paise);
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: RollingText(
+        s,
+        value: paise,
+        style: _bigStyle(36, color),
+        minorFrom: s.lastIndexOf('.'),
+        minorStyle: _paiseStyle(36, color),
+      ),
+    );
+  }
+}
+
 /// "₹39,035.50" with the paise drawn smaller.
 class BigMoney extends StatelessWidget {
   final int paise;
@@ -171,22 +206,10 @@ class BigMoney extends StatelessWidget {
         TextSpan(
           text: s.substring(0, dot),
           children: [
-            TextSpan(
-              text: s.substring(dot),
-              style: TextStyle(
-                fontSize: size * 0.6,
-                color: color.withValues(alpha: 0.65),
-              ),
-            ),
+            TextSpan(text: s.substring(dot), style: _paiseStyle(size, color)),
           ],
         ),
-        style: TextStyle(
-          fontSize: size,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -1,
-          color: color,
-          fontFeatures: kTabularFigures,
-        ),
+        style: _bigStyle(size, color),
       ),
     );
   }
@@ -229,24 +252,36 @@ class HeroCard extends StatelessWidget {
 
 /// Small caption over a value, as used on a [HeroCard].
 class HeroStat extends StatelessWidget {
+  static const _statStyle = TextStyle(
+    fontSize: 16,
+    fontWeight: FontWeight.w600,
+    fontFeatures: kTabularFigures,
+  );
   final String label;
   final String value;
   final bool end;
-  const HeroStat(this.label, this.value, {super.key, this.end = false});
+  final int? rolling; // the amount in [value]: its digits roll when it changes
+  const HeroStat(
+    this.label,
+    this.value, {
+    super.key,
+    this.end = false,
+    this.rolling,
+  });
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: end ? CrossAxisAlignment.end : CrossAxisAlignment.start,
     children: [
       Text(label, style: const TextStyle(fontSize: 12, color: Colors.white70)),
-      Text(
-        value,
-        style: const TextStyle(
-          fontSize: 16,
-          fontWeight: FontWeight.w600,
-          fontFeatures: kTabularFigures,
-        ),
-      ),
+      if (rolling case final amount?)
+        RollingText(
+          value,
+          value: amount,
+          style: _statStyle.copyWith(color: Colors.white),
+        )
+      else
+        Text(value, style: _statStyle),
     ],
   );
 }

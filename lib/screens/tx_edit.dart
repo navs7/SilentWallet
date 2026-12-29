@@ -16,6 +16,7 @@ import '../theme.dart';
 import '../util.dart';
 import 'amount_pad.dart';
 import 'app_dropdown.dart';
+import 'motion.dart';
 import 'widgets.dart';
 
 /// Add / edit transaction. The amount is typed on an in-app calculator keypad;
@@ -33,7 +34,8 @@ class TxEditScreen extends StatefulWidget {
   State<TxEditScreen> createState() => _TxEditScreenState();
 }
 
-class _TxEditScreenState extends State<TxEditScreen> {
+class _TxEditScreenState extends State<TxEditScreen>
+    with SingleTickerProviderStateMixin {
   late TxType _type;
   final _amountCtl = TextEditingController();
   final _amountFocus = FocusNode();
@@ -63,6 +65,14 @@ class _TxEditScreenState extends State<TxEditScreen> {
   bool _receiptRemoved = false;
   Uint8List? _receiptPreview;
   bool _saving = false;
+  // fixed, so saving again after a failure overwrites instead of adding twice
+  late final _entryId = widget.existing?.id ?? newId();
+  late final _newRuleId = newId();
+  // Save button: 0 as drawn, 0.3 a spinning circle, 1 a tick
+  late final _morph = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+  );
 
   @override
   void initState() {
@@ -118,6 +128,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
     _amountFocus.removeListener(_onAmountFocus);
     _noteFocus.removeListener(_onNoteFocus);
     _commentFocus.removeListener(_onNoteFocus);
+    _morph.dispose();
     _noteCtl.dispose();
     _noteFocus.dispose();
     _commentCtl.dispose();
@@ -457,6 +468,26 @@ class _TxEditScreenState extends State<TxEditScreen> {
       return toast(context, 'Choose the destination account.');
     }
     setState(() => _saving = true);
+    final still = motionless(context);
+    // shrinks and spins while the writing happens
+    if (!still) _morph.animateTo(0.65);
+    try {
+      await _write(amt);
+    } catch (_) {
+      if (!mounted) return;
+      _morph.value = 0;
+      setState(() => _saving = false);
+      return toast(context, 'Could not save.');
+    }
+    if (!mounted) return;
+    if (!still) await _morph.animateTo(1);
+    // back was pressed meanwhile: popping now would close the page beneath
+    if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
+      Navigator.pop(context);
+    }
+  }
+
+  Future<void> _write(int amt) async {
     final repo = context.read<Repo>();
     final old = widget.existing;
     // No category chosen: file it under "Other" instead of "Uncategorized".
@@ -475,7 +506,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
     if (old == null && _repeat != null && _type != TxType.transfer) {
       final first = dayOf(_date);
       final note = _noteCtl.text.trim();
-      ruleId = newId();
+      ruleId = _newRuleId;
       await repo.saveRecurring(
         Recurring(
           id: ruleId,
@@ -496,7 +527,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
     }
     await repo.saveTx(
       Tx(
-        id: old?.id ?? newId(),
+        id: _entryId,
         type: _type,
         amount: amt,
         accountId: _accountId!,
@@ -511,19 +542,29 @@ class _TxEditScreenState extends State<TxEditScreen> {
         recurringId: old?.recurringId,
       ),
     );
+    // The entry is saved: a failure below must not report otherwise.
     // Only now: had the save failed, the entry would still need the old photo.
     if (old?.receipt != null && old!.receipt != receipt) {
-      await repo.deleteReceipt(old.receipt!);
+      try {
+        await repo.deleteReceipt(old.receipt!);
+      } catch (_) {
+        // an unused photo file stays behind
+      }
     }
     // a back-dated repeat has entries due already
-    if (ruleId != null) await repo.processRecurring();
+    if (ruleId != null) {
+      try {
+        await repo.processRecurring();
+      } catch (_) {
+        // caught up on the next start
+      }
+    }
     if (ruleId != null && mounted) {
       toast(
         context,
         'Saved. Repeats ${_repeat!.name} — manage it in Accounts → Recurring.',
       );
     }
-    if (mounted) Navigator.pop(context);
   }
 
   /// Copy: open a NEW entry pre-filled with what is on screen (amount, account,
@@ -588,6 +629,59 @@ class _TxEditScreenState extends State<TxEditScreen> {
     );
   }
 
+  /// Draws in from a full-width "Save" to a circle: spinner, then tick.
+  Widget _saveButton() => SizedBox(
+    height: 46,
+    child: LayoutBuilder(
+      builder: (context, box) => AnimatedBuilder(
+        animation: _morph,
+        builder: (context, _) {
+          final t = Curves.easeInOutCubic.transform(
+            (_morph.value / 0.3).clamp(0.0, 1.0),
+          );
+          final onPrimary = Theme.of(context).colorScheme.onPrimary;
+          return Center(
+            child: SizedBox(
+              width: box.maxWidth + (46 - box.maxWidth) * t,
+              height: 46,
+              child: FilledButton(
+                // taps are absorbed while saving; disabled would turn it grey
+                onPressed: _save,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(46, 46),
+                  padding: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14 + 9 * t),
+                  ),
+                ),
+                child: t < 0.5
+                    ? const Text('Save', style: TextStyle(fontSize: 16))
+                    : _morph.value <= 0.65
+                    ? SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: onPrimary,
+                        ),
+                      )
+                    : Transform.scale(
+                        scale: Curves.easeOutBack.transform(
+                          ((_morph.value - 0.65) / 0.35).clamp(0.0, 1.0),
+                        ),
+                        child: const Icon(
+                          Icons.check_rounded,
+                          key: Key('saved-tick'),
+                          size: 26,
+                        ),
+                      ),
+              ),
+            ),
+          );
+        },
+      ),
+    ),
+  );
+
   /// What the tightest budget on this category or note still allows, counting
   /// the amount being typed.
   Widget _budgetPill(List<Budget> budgets) => ListenableBuilder(
@@ -637,6 +731,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
               left! < 0
                   ? 'Over ${money(-left, compact: true)}'
                   : '${money(left, compact: true)} left',
+              roll: left.abs(),
               color: state,
               flex: false,
               fill: fill,
@@ -655,14 +750,26 @@ class _TxEditScreenState extends State<TxEditScreen> {
     bool flex = true,
     Color? color,
     double? fill, // 0 to 1: how much of the pill is washed with [color]
+    int? roll, // the amount in [label]: its digits roll when it changes
   }) {
     final cs = Theme.of(context).colorScheme;
-    final text = Text(
-      label,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color),
+    final style = TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: color,
     );
+    final text = roll == null
+        ? Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          )
+        : RollingText(
+            label,
+            value: roll,
+            style: style.copyWith(fontFeatures: kTabularFigures),
+          );
     return Container(
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -933,307 +1040,296 @@ class _TxEditScreenState extends State<TxEditScreen> {
         }
       }),
     );
-    return Scaffold(
-      // A new entry has just a close button beside the type switch; editing and
-      // copying keep a title bar, which says which one it is.
-      appBar: isNew
-          ? null
-          : AppBar(
-              title: Text(
-                widget.existing != null
-                    ? 'Edit transaction'
-                    : 'Copy transaction',
-              ),
-              actions: [
-                if (widget.existing != null) ...[
-                  IconButton(
-                    key: const Key('copy-button'),
-                    tooltip: 'Copy transaction',
-                    onPressed: _copy,
-                    icon: const Icon(Icons.content_copy_outlined),
-                  ),
-                  IconButton(
-                    key: const Key('delete-button'),
-                    tooltip: 'Delete',
-                    onPressed: _delete,
-                    icon: const Icon(Icons.delete_outline),
-                  ),
+    return AbsorbPointer(
+      absorbing: _saving,
+      child: Scaffold(
+        // A new entry has just a close button beside the type switch; editing and
+        // copying keep a title bar, which says which one it is.
+        appBar: isNew
+            ? null
+            : AppBar(
+                title: Text(
+                  widget.existing != null
+                      ? 'Edit transaction'
+                      : 'Copy transaction',
+                ),
+                actions: [
+                  if (widget.existing != null) ...[
+                    IconButton(
+                      key: const Key('copy-button'),
+                      tooltip: 'Copy transaction',
+                      onPressed: _copy,
+                      icon: const Icon(Icons.content_copy_outlined),
+                    ),
+                    IconButton(
+                      key: const Key('delete-button'),
+                      tooltip: 'Delete',
+                      onPressed: _delete,
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ],
                 ],
-              ],
-            ),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, box) {
-            // No phone keyboard: a fixed layout that does not scroll. With the
-            // phone keyboard open (note / comment) the same layout becomes
-            // scrollable.
-            final view = View.of(context);
-            final keyboard = view.viewInsets.bottom / view.devicePixelRatio;
-            final navBar = view.padding.bottom / view.devicePixelRatio;
-            final fullH =
-                box.maxHeight + (keyboard > 0 ? keyboard - navBar : 0);
-            // While the phone keyboard is open the page uses the content's natural
-            // height: the category area shrinks to its tiles instead of
-            // stretching, so there is no empty gap above the note.
-            final compact = keyboard > 0;
-            final padRows = _calc ? 5 : 4;
-            // The keys give up height so the whole grid stays visible: ~140px
-            // sits above the grid and ~40px frames the keys.
-            final gridRows = isTransfer
-                ? 0
-                : (cats.length / kTilesPerRow).ceil();
-            final gridH = gridRows * (iconTileHeight(context) + 2);
-            final rowH = ((fullH - 140 - gridH - 40) / padRows).clamp(
-              38.0,
-              50.0,
-            );
-            final padH = showPad ? AmountPad.heightFor(rowH, _calc) : 0.0;
-            if (keyboard > 0 &&
-                (_noteFocus.hasFocus || _commentFocus.hasFocus)) {
-              // Scroll up so the note and Save sit above the keyboard.
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (_scroll.hasClients) {
-                  _scroll.jumpTo(_scroll.position.maxScrollExtent);
-                }
-              });
-            }
-            return SingleChildScrollView(
-              controller: _scroll,
-              physics: keyboard > 0
-                  ? const ClampingScrollPhysics()
-                  : const NeverScrollableScrollPhysics(),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    height: compact ? null : fullH - padH,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                      child: Column(
-                        mainAxisSize: compact
-                            ? MainAxisSize.min
-                            : MainAxisSize.max,
-                        children: [
-                          Row(
-                            children: [
-                              if (isNew)
-                                IconButton(
-                                  tooltip: 'Close',
-                                  onPressed: () => Navigator.maybePop(context),
-                                  icon: const Icon(Icons.close),
-                                ),
-                              Expanded(child: typeSwitch),
-                            ],
-                          ),
-                          const SizedBox(height: 4),
-                          _amount(),
-                          const SizedBox(height: 4),
-                          // Account and date
-                          if (isTransfer) ...[
+              ),
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              // No phone keyboard: a fixed layout that does not scroll. With the
+              // phone keyboard open (note / comment) the same layout becomes
+              // scrollable.
+              final view = View.of(context);
+              final keyboard = view.viewInsets.bottom / view.devicePixelRatio;
+              final navBar = view.padding.bottom / view.devicePixelRatio;
+              final fullH =
+                  box.maxHeight + (keyboard > 0 ? keyboard - navBar : 0);
+              // While the phone keyboard is open the page uses the content's natural
+              // height: the category area shrinks to its tiles instead of
+              // stretching, so there is no empty gap above the note.
+              final compact = keyboard > 0;
+              final padRows = _calc ? 5 : 4;
+              // The keys give up height so the whole grid stays visible: ~140px
+              // sits above the grid and ~40px frames the keys.
+              final gridRows = isTransfer
+                  ? 0
+                  : (cats.length / kTilesPerRow).ceil();
+              final gridH = gridRows * (iconTileHeight(context) + 2);
+              final rowH = ((fullH - 140 - gridH - 40) / padRows).clamp(
+                38.0,
+                50.0,
+              );
+              final padH = showPad ? AmountPad.heightFor(rowH, _calc) : 0.0;
+              if (keyboard > 0 &&
+                  (_noteFocus.hasFocus || _commentFocus.hasFocus)) {
+                // Scroll up so the note and Save sit above the keyboard.
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (_scroll.hasClients) {
+                    _scroll.jumpTo(_scroll.position.maxScrollExtent);
+                  }
+                });
+              }
+              return SingleChildScrollView(
+                controller: _scroll,
+                physics: keyboard > 0
+                    ? const ClampingScrollPhysics()
+                    : const NeverScrollableScrollPhysics(),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      height: compact ? null : fullH - padH,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                        child: Column(
+                          mainAxisSize: compact
+                              ? MainAxisSize.min
+                              : MainAxisSize.max,
+                          children: [
+                            Row(
+                              children: [
+                                if (isNew)
+                                  IconButton(
+                                    tooltip: 'Close',
+                                    onPressed: () =>
+                                        Navigator.maybePop(context),
+                                    icon: const Icon(Icons.close),
+                                  ),
+                                Expanded(child: typeSwitch),
+                              ],
+                            ),
                             const SizedBox(height: 4),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: _accountDropdown(
-                                    accounts,
-                                    'From',
-                                    _accountId,
-                                    (v) => setState(() {
-                                      _accountId = v;
-                                      if (_toAccountId == v) {
-                                        _toAccountId = null;
-                                      }
-                                    }),
-                                  ),
-                                ),
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 4),
-                                  child: Icon(Icons.arrow_forward, size: 18),
-                                ),
-                                Expanded(
-                                  child: _accountDropdown(
-                                    accounts
-                                        .where((a) => a.id != _accountId)
-                                        .toList(),
-                                    'To',
-                                    _toAccountId,
-                                    (v) => setState(() => _toAccountId = v),
-                                    key: ValueKey('to-$_accountId'),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                            datePill,
-                          ] else
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Flexible(
-                                  child: PopupMenuButton<String>(
-                                    key: const Key('account-chip'),
-                                    tooltip: 'Account',
-                                    initialValue: _accountId,
-                                    onSelected: (v) =>
-                                        setState(() => _accountId = v),
-                                    itemBuilder: (_) => [
-                                      for (final a in accounts)
-                                        PopupMenuItem(
-                                          value: a.id,
-                                          child: Text(a.name),
-                                        ),
-                                    ],
-                                    child: _pill(
-                                      Icons.account_balance_wallet,
-                                      accountName,
-                                      menu: true,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                datePill,
-                                if (_type == TxType.expense &&
-                                    repo.budgets.isNotEmpty)
-                                  Flexible(child: _budgetPill(repo.budgets)),
-                              ],
-                            ),
-                          const SizedBox(height: 6),
-                          // Categories fill whatever space is left. Choosing one
-                          // while typing the note keeps the keyboard open.
-                          _catsSlot(
-                            compact,
-                            TextFieldTapRegion(
-                              child: isTransfer
-                                  ? Padding(
-                                      padding: const EdgeInsets.all(16),
-                                      child: Text(
-                                        'Moves money between your accounts',
-                                        style: TextStyle(
-                                          color: cs.onSurfaceVariant,
-                                        ),
-                                      ),
-                                    )
-                                  : cats.isEmpty
-                                  ? const Text(
-                                      'No categories. Add some in the Accounts tab.',
-                                    )
-                                  : TileGrid(
-                                      children: [
-                                        for (final c in cats)
-                                          IconTile(
-                                            key: Key('tag-${c.id}'),
-                                            icon: c.iconData,
-                                            color: Color(c.color),
-                                            label: c.name,
-                                            selected: c.id == _categoryId,
-                                            onTap: () => setState(
-                                              () => _categoryId = c.id,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                          if (!showPad) ...[
-                            const SizedBox(height: 6),
-                            _noteField(),
-                            if (_noteFocus.hasFocus && _history.isNotEmpty)
-                              TextFieldTapRegion(child: _suggestions(cats)),
-                            if (_commentOpen) ...[
-                              const SizedBox(height: 6),
-                              TextField(
-                                key: const Key('comment-field'),
-                                controller: _commentCtl,
-                                focusNode: _commentFocus,
-                                minLines: 1,
-                                maxLines: 3,
-                                keyboardType: TextInputType.multiline,
-                                textCapitalization:
-                                    TextCapitalization.sentences,
-                                style: const TextStyle(fontSize: 15),
-                                onTapOutside: (_) => _commentFocus.unfocus(),
-                                decoration: _boxed(
-                                  'Add a comment (optional)',
-                                  Icons.chat_bubble_outline,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 8),
-                            TextFieldTapRegion(
-                              child: Row(
+                            _amount(),
+                            const SizedBox(height: 4),
+                            // Account and date
+                            if (isTransfer) ...[
+                              const SizedBox(height: 4),
+                              Row(
                                 children: [
-                                  _action(
-                                    key: const Key('comment-button'),
-                                    tooltip: 'Comment',
-                                    icon: Icons.chat_bubble_outline,
-                                    on: _commentOpen,
-                                    onPressed: _openComment,
-                                  ),
-                                  _action(
-                                    tooltip: _hasReceipt
-                                        ? 'Receipt attached'
-                                        : 'Attach receipt',
-                                    icon: _hasReceipt
-                                        ? Icons.receipt_long
-                                        : Icons.add_a_photo_outlined,
-                                    on: _hasReceipt,
-                                    onPressed: _receiptSheet,
-                                  ),
-                                  if (canRepeat)
-                                    _action(
-                                      key: const Key('repeat-button'),
-                                      tooltip: _repeat == null
-                                          ? 'Repeat'
-                                          : 'Repeats ${_repeat!.name}',
-                                      icon: Icons.repeat,
-                                      on: _repeat != null,
-                                      onPressed: _repeatSheet,
-                                    ),
                                   Expanded(
-                                    child: SizedBox(
-                                      height: 46,
-                                      child: FilledButton(
-                                        onPressed: _saving ? null : _save,
-                                        style: FilledButton.styleFrom(
-                                          shape: RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              14,
-                                            ),
-                                          ),
-                                        ),
-                                        child: const Text(
-                                          'Save',
-                                          style: TextStyle(fontSize: 16),
-                                        ),
-                                      ),
+                                    child: _accountDropdown(
+                                      accounts,
+                                      'From',
+                                      _accountId,
+                                      (v) => setState(() {
+                                        _accountId = v;
+                                        if (_toAccountId == v) {
+                                          _toAccountId = null;
+                                        }
+                                      }),
+                                    ),
+                                  ),
+                                  const Padding(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    child: Icon(Icons.arrow_forward, size: 18),
+                                  ),
+                                  Expanded(
+                                    child: _accountDropdown(
+                                      accounts
+                                          .where((a) => a.id != _accountId)
+                                          .toList(),
+                                      'To',
+                                      _toAccountId,
+                                      (v) => setState(() => _toAccountId = v),
+                                      key: ValueKey('to-$_accountId'),
                                     ),
                                   ),
                                 ],
                               ),
+                              const SizedBox(height: 8),
+                              datePill,
+                            ] else
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Flexible(
+                                    child: PopupMenuButton<String>(
+                                      key: const Key('account-chip'),
+                                      tooltip: 'Account',
+                                      initialValue: _accountId,
+                                      onSelected: (v) =>
+                                          setState(() => _accountId = v),
+                                      itemBuilder: (_) => [
+                                        for (final a in accounts)
+                                          PopupMenuItem(
+                                            value: a.id,
+                                            child: Text(a.name),
+                                          ),
+                                      ],
+                                      child: _pill(
+                                        Icons.account_balance_wallet,
+                                        accountName,
+                                        menu: true,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  datePill,
+                                  if (_type == TxType.expense &&
+                                      repo.budgets.isNotEmpty)
+                                    Flexible(child: _budgetPill(repo.budgets)),
+                                ],
+                              ),
+                            const SizedBox(height: 6),
+                            // Categories fill whatever space is left. Choosing one
+                            // while typing the note keeps the keyboard open.
+                            _catsSlot(
+                              compact,
+                              TextFieldTapRegion(
+                                child: isTransfer
+                                    ? Padding(
+                                        padding: const EdgeInsets.all(16),
+                                        child: Text(
+                                          'Moves money between your accounts',
+                                          style: TextStyle(
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                        ),
+                                      )
+                                    : cats.isEmpty
+                                    ? const Text(
+                                        'No categories. Add some in the Accounts tab.',
+                                      )
+                                    : TileGrid(
+                                        children: [
+                                          for (final c in cats)
+                                            IconTile(
+                                              key: Key('tag-${c.id}'),
+                                              icon: c.iconData,
+                                              color: Color(c.color),
+                                              label: c.name,
+                                              selected: c.id == _categoryId,
+                                              onTap: () => setState(
+                                                () => _categoryId = c.id,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                              ),
                             ),
+                            if (!showPad) ...[
+                              const SizedBox(height: 6),
+                              _noteField(),
+                              if (_noteFocus.hasFocus && _history.isNotEmpty)
+                                TextFieldTapRegion(child: _suggestions(cats)),
+                              if (_commentOpen) ...[
+                                const SizedBox(height: 6),
+                                TextField(
+                                  key: const Key('comment-field'),
+                                  controller: _commentCtl,
+                                  focusNode: _commentFocus,
+                                  minLines: 1,
+                                  maxLines: 3,
+                                  keyboardType: TextInputType.multiline,
+                                  textCapitalization:
+                                      TextCapitalization.sentences,
+                                  style: const TextStyle(fontSize: 15),
+                                  onTapOutside: (_) => _commentFocus.unfocus(),
+                                  decoration: _boxed(
+                                    'Add a comment (optional)',
+                                    Icons.chat_bubble_outline,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 8),
+                              TextFieldTapRegion(
+                                child: Row(
+                                  children: [
+                                    _action(
+                                      key: const Key('comment-button'),
+                                      tooltip: 'Comment',
+                                      icon: Icons.chat_bubble_outline,
+                                      on: _commentOpen,
+                                      onPressed: _openComment,
+                                    ),
+                                    _action(
+                                      tooltip: _hasReceipt
+                                          ? 'Receipt attached'
+                                          : 'Attach receipt',
+                                      icon: _hasReceipt
+                                          ? Icons.receipt_long
+                                          : Icons.add_a_photo_outlined,
+                                      on: _hasReceipt,
+                                      onPressed: _receiptSheet,
+                                    ),
+                                    if (canRepeat)
+                                      _action(
+                                        key: const Key('repeat-button'),
+                                        tooltip: _repeat == null
+                                            ? 'Repeat'
+                                            : 'Repeats ${_repeat!.name}',
+                                        icon: Icons.repeat,
+                                        on: _repeat != null,
+                                        onPressed: _repeatSheet,
+                                      ),
+                                    Expanded(child: _saveButton()),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                  if (showPad)
-                    AmountPad(
-                      calculator: _calc,
-                      rowHeight: rowH,
-                      onKey: _press,
-                      onDone: _amountDone,
-                      onEquals: _equals,
-                      gstPercent: _gst,
-                      onGst: _addGst,
-                      onGstRate: () =>
-                          setState(() => _gst = _gst == 5 ? 18 : 5),
-                      onClose: _closePad,
-                      onToggleCalculator: () => setState(() => _calc = !_calc),
-                    ),
-                ],
-              ),
-            );
-          },
+                    if (showPad)
+                      AmountPad(
+                        calculator: _calc,
+                        rowHeight: rowH,
+                        onKey: _press,
+                        onDone: _amountDone,
+                        onEquals: _equals,
+                        gstPercent: _gst,
+                        onGst: _addGst,
+                        onGstRate: () =>
+                            setState(() => _gst = _gst == 5 ? 18 : 5),
+                        onClose: _closePad,
+                        onToggleCalculator: () =>
+                            setState(() => _calc = !_calc),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
