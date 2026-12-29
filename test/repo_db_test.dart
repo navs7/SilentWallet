@@ -125,11 +125,73 @@ void main() {
     // the version 3 schema is today's without the budgets table
     await Repo.createSchema(db);
     await db.execute('DROP TABLE budgets');
+    await db.execute('ALTER TABLE recurring DROP COLUMN on_first');
     await Repo.upgradeSchema(db, 3, Repo.schemaVersion);
     final repo = Repo.withDb(db, dir, List.filled(32, 7));
     await repo.saveBudget(Budget(id: 'b', amount: 500));
     expect(repo.budgets.single.isOverall, isTrue);
     expect(repo.accounts.single.name, 'Cash');
+  });
+
+  Map<String, Object?> oldRule(String id, DateTime due) => {
+    'id': id,
+    'title': 'Rent',
+    'type': 'expense',
+    'amount': 500,
+    'account_id': 'a',
+    'frequency': 'monthly',
+    'next_due': due.millisecondsSinceEpoch,
+    'anchor_day': due.day,
+    'active': 1,
+  };
+
+  test('upgrading a version 4 database keeps rules, switched off', () async {
+    final db = await databaseFactoryFfi.openDatabase(
+      inMemoryDatabasePath,
+      options: OpenDatabaseOptions(singleInstance: false),
+    );
+    await Repo.createSchema(db);
+    await db.execute('ALTER TABLE recurring DROP COLUMN on_first');
+    await db.insert('recurring', oldRule('r', DateTime(2030)));
+    await Repo.upgradeSchema(db, 4, Repo.schemaVersion);
+    final repo = Repo.withDb(db, dir, List.filled(32, 7));
+    await repo.reload();
+    expect(repo.recurring.single.onFirst, isFalse);
+  });
+
+  test('an old backup with a recurring rule restores', () async {
+    final repo = await _repo(dir);
+    await repo.restoreAll({
+      'accounts': [],
+      'categories': [],
+      'transactions': [],
+      'recurring': [oldRule('r', DateTime(2030))],
+    });
+    expect(repo.recurring.single.onFirst, isFalse);
+  });
+
+  test('an on-the-1st rule posts once, dated its due day', () async {
+    final repo = await _repo(dir);
+    final now = DateTime.now();
+    final due = DateTime(now.year, now.month + 1, 0); // last day of this month
+    await repo.saveRecurring(
+      Recurring(
+        id: 'r',
+        title: 'Rent',
+        type: TxType.expense,
+        amount: 500,
+        accountId: repo.accounts.first.id,
+        frequency: Frequency.monthly,
+        nextDue: due,
+        anchorDay: due.day,
+        onFirst: true,
+      ),
+    );
+    expect(await repo.processRecurring(), 1);
+    expect(await repo.processRecurring(), 0);
+    final tx = (await repo.allTx()).single;
+    expect(tx.date, due);
+    expect(repo.category(tx.categoryId)?.name, 'Other');
   });
 
   test('a backup from before budgets restores, clearing budgets', () async {

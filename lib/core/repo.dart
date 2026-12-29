@@ -59,7 +59,7 @@ class Repo extends ChangeNotifier {
     return r;
   }
 
-  static const schemaVersion = 4;
+  static const schemaVersion = 5;
 
   static const _budgetsTable = '''CREATE TABLE budgets(
       id TEXT PRIMARY KEY, category_id TEXT, note TEXT,
@@ -76,6 +76,11 @@ class Repo extends ChangeNotifier {
       await db.execute('ALTER TABLE transactions ADD COLUMN comment TEXT');
     }
     if (from < 4) await db.execute(_budgetsTable);
+    if (from < 5) {
+      await db.execute(
+        'ALTER TABLE recurring ADD COLUMN on_first INTEGER NOT NULL DEFAULT 0',
+      );
+    }
   }
 
   /// The tables and the starting accounts and categories of a new database.
@@ -95,13 +100,12 @@ class Repo extends ChangeNotifier {
       note TEXT, date INTEGER NOT NULL, receipt TEXT, recurring_id TEXT,
       comment TEXT)''');
     await db.execute('CREATE INDEX idx_tx_date ON transactions(date)');
-    await db.execute(
-      '''CREATE TABLE recurring(
+    await db.execute('''CREATE TABLE recurring(
       id TEXT PRIMARY KEY, title TEXT NOT NULL, type TEXT NOT NULL,
       amount INTEGER NOT NULL, account_id TEXT NOT NULL, category_id TEXT,
       frequency TEXT NOT NULL, next_due INTEGER NOT NULL,
-      anchor_day INTEGER NOT NULL, end_date INTEGER, active INTEGER NOT NULL DEFAULT 1)''',
-    );
+      anchor_day INTEGER NOT NULL, end_date INTEGER, active INTEGER NOT NULL DEFAULT 1,
+      on_first INTEGER NOT NULL DEFAULT 0)''');
     await db.execute(_budgetsTable);
     await _seed(db);
   }
@@ -453,8 +457,7 @@ class Repo extends ChangeNotifier {
     final other = <TxType, String>{};
     for (final k in {
       for (final r in recurring)
-        if (r.active && r.categoryId == null && !r.nextDue.isAfter(today))
-          r.type,
+        if (r.active && r.categoryId == null && r.isDue(today)) r.type,
     }) {
       other[k] = await otherCategoryId(k); // may reload() the rule list
     }
@@ -467,7 +470,7 @@ class Repo extends ChangeNotifier {
         final r = Recurring.fromMap(row);
         var changed = false;
         var guard = 0;
-        while (!r.nextDue.isAfter(today) && guard++ < 1000) {
+        while (r.isDue(today) && guard++ < 1000) {
           if (r.endDate != null && r.nextDue.isAfter(r.endDate!)) {
             r.active = false;
             changed = true;

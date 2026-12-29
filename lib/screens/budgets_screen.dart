@@ -8,6 +8,7 @@ import '../services/notifications.dart';
 import '../theme.dart';
 import '../util.dart';
 import 'limit_slider.dart';
+import 'app_dropdown.dart';
 import 'widgets.dart';
 
 String _name(Repo repo, Budget b) => b.isOverall
@@ -640,14 +641,13 @@ class _BudgetEditorState extends State<_BudgetEditor> {
             ),
             const SizedBox(height: 12),
             if (_target == BudgetTarget.category)
-              DropdownButtonFormField<String>(
+              AppDropdown<String?>(
                 key: const Key('budget-category'),
-                initialValue: _categoryId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Category'),
-                items: [
+                label: 'Category',
+                value: _categoryId,
+                options: [
                   for (final c in cats)
-                    DropdownMenuItem(value: c.id, child: Text(c.name)),
+                    AppOption(c.id, c.name, c.iconData, Color(c.color)),
                 ],
                 onChanged: (v) => setState(() => _categoryId = v),
               ),

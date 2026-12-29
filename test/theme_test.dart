@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:silentwallet/screens/tx_edit.dart' show budgetFill;
 import 'package:silentwallet/services/settings.dart';
 import 'package:silentwallet/theme.dart';
 
@@ -38,6 +39,16 @@ void main() {
           (extra.warning, cs.surfaceContainer),
           (AppColors.heroWarning, extra.hero),
           (AppColors.heroOver, extra.hero),
+          // the label on the filled part of the Add screen's budget pill
+          (
+            cs.onSurface,
+            budgetFill(1, cs.primary, cs.surfaceContainer).colors[0],
+          ),
+          (cs.error, budgetFill(1, cs.error, cs.surfaceContainer).colors[0]),
+          (
+            extra.warning,
+            budgetFill(1, extra.warning, cs.surfaceContainer).colors[0],
+          ),
         ]) {
           final a = fg.computeLuminance(), c = bg.computeLuminance();
           final ratio = a > c

@@ -7,6 +7,7 @@ import '../core/models.dart';
 import '../core/repo.dart';
 import '../core/search.dart';
 import '../util.dart';
+import 'app_dropdown.dart';
 
 /// Bottom sheet to narrow a search by time period, account, category and
 /// amount range. Returns the new filters, or null if dismissed.
@@ -202,37 +203,33 @@ class _FilterSheetState extends State<_FilterSheet> {
               ],
             ),
             const SizedBox(height: 14),
-            DropdownButtonFormField<String?>(
+            AppDropdown<String?>(
               key: const Key('filter-account'),
-              initialValue: f.accountId,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Account',
-                border: OutlineInputBorder(),
-              ),
-              items: [
-                const DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text('Any account'),
-                ),
+              label: 'Account',
+              value: f.accountId,
+              options: [
+                const AppOption(null, 'Any account', Icons.all_inclusive),
                 for (final a in repo.accounts)
-                  DropdownMenuItem<String?>(
-                    value: a.id,
-                    child: Text(a.name, overflow: TextOverflow.ellipsis),
+                  AppOption(
+                    a.id,
+                    a.name,
+                    accountTypes[a.type] ?? Icons.account_balance_wallet,
                   ),
               ],
-              onChanged: (v) => f.accountId = v,
+              onChanged: (v) => setState(() => f.accountId = v),
             ),
             const SizedBox(height: 12),
             InkWell(
               key: const Key('filter-category'),
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(14),
               onTap: () => _pickCategories(cats),
               child: InputDecorator(
-                decoration: const InputDecoration(
-                  labelText: 'Category',
-                  border: OutlineInputBorder(),
-                  suffixIcon: Icon(Icons.arrow_drop_down),
+                decoration: dropdownDecoration(context, 'Category').copyWith(
+                  suffixIcon: const Center(
+                    widthFactor: 1.4,
+                    heightFactor: 1,
+                    child: DropdownChevron(),
+                  ),
                 ),
                 child: Text(
                   _categoryLabel(),

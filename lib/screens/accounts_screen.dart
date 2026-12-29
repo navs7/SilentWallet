@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../util.dart';
 import 'categories_screen.dart';
 import 'recurring_screen.dart';
+import 'app_dropdown.dart';
 import 'widgets.dart';
 
 class AccountsScreen extends StatefulWidget {
@@ -369,14 +370,14 @@ Future<void> showAccountEditor(BuildContext context, Account? existing) async {
               autofocus: true,
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: type,
-              decoration: const InputDecoration(labelText: 'Type'),
-              items: [
-                for (final t in accountTypes.keys)
-                  DropdownMenuItem(value: t, child: Text(t)),
+            AppDropdown<String>(
+              label: 'Type',
+              value: type,
+              options: [
+                for (final e in accountTypes.entries)
+                  AppOption(e.key, e.key, e.value),
               ],
-              onChanged: (v) => set(() => type = v!),
+              onChanged: (v) => set(() => type = v),
             ),
             const SizedBox(height: 12),
             TextField(

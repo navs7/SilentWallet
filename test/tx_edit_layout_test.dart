@@ -209,6 +209,39 @@ void main() {
     }
   });
 
+  testWidgets('the budget label fills, then warns, as the amount grows', (
+    t,
+  ) async {
+    await _pump(
+      t,
+      const Size(411, 911),
+      txs: [sampleTx('1', DateTime.now(), paise: 30000, categoryId: 'e0')],
+      budgets: [Budget(id: 'b', categoryId: 'e0', amount: 100000)],
+    );
+    await t.tap(find.byKey(const Key('tag-e0')));
+    await t.pumpAndSettle();
+    final left = find.byKey(const Key('budget-left'));
+    double fill() {
+      final box = t.widget<Container>(
+        find.descendant(of: left, matching: find.byType(Container)),
+      );
+      return ((box.decoration! as BoxDecoration).gradient! as LinearGradient)
+          .stops![1];
+    }
+
+    Finder icon(IconData i) =>
+        find.descendant(of: left, matching: find.byIcon(i));
+    expect(fill(), closeTo(0.3, 0.001));
+    expect(icon(Icons.savings), findsOneWidget);
+    for (final (typed, share) in [('500', 0.8), ('900', 1.0)]) {
+      t.widget<TextField>(_amountField).controller!.text = typed;
+      await t.pumpAndSettle();
+      expect(fill(), closeTo(share, 0.001));
+      expect(icon(Icons.warning_amber_rounded), findsOneWidget);
+    }
+    expect(find.text('Over ₹200'), findsOneWidget);
+  });
+
   testWidgets('a long amount left is never cut short on a small phone', (
     t,
   ) async {
@@ -717,6 +750,25 @@ void main() {
         expect(bg(), isNull);
       },
     );
+
+    testWidgets('monthly expense can be set to add on the 1st', (t) async {
+      final repo = await _pump(t, const Size(360, 640));
+      await _toNote(t, '100');
+      await t.tap(find.byKey(const Key('repeat-button')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('on-first')), findsNothing);
+      await t.tap(find.byKey(const Key('repeat-monthly')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('on-first')));
+      await t.pumpAndSettle();
+      expect(tester(t), isNull); // no overflow on a small phone
+      await t.ensureVisible(find.byKey(const Key('repeat-done')));
+      await t.tap(find.byKey(const Key('repeat-done')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(repo.recurring.single.onFirst, isTrue);
+    });
 
     testWidgets('saving with Monthly creates the entry AND a recurring rule', (
       t,

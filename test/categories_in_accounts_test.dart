@@ -7,6 +7,7 @@ import 'package:silentwallet/core/repo.dart';
 import 'package:silentwallet/screens/accounts_screen.dart';
 import 'package:silentwallet/screens/backup_screen.dart';
 import 'package:silentwallet/screens/more_screen.dart';
+import 'package:silentwallet/screens/recurring_screen.dart';
 import 'package:silentwallet/screens/widgets.dart';
 import 'package:silentwallet/services/lock.dart';
 import 'package:silentwallet/services/settings.dart';
@@ -66,6 +67,135 @@ Finder _pencil(Finder item) =>
     find.descendant(of: item, matching: find.byIcon(Icons.edit_outlined));
 
 void main() {
+  testWidgets('"Make active" skips the dates missed while paused', (t) async {
+    final repo = _repo()
+      ..recurring = [
+        Recurring(
+          id: 'r',
+          title: 'Rent',
+          type: TxType.expense,
+          amount: 100,
+          accountId: sampleAccounts().first.id,
+          frequency: Frequency.monthly,
+          nextDue: DateTime(2020, 1, 15),
+          anchorDay: 15,
+          active: false,
+        ),
+      ];
+    await _pump(t, const RecurringScreen(), repo);
+    for (final f in [
+      find.byKey(const Key('rules-menu')),
+      find.text('Bulk update'),
+      find.byKey(const Key('rule-r')),
+      find.byKey(const Key('bulk-menu')),
+      find.text('Make active'),
+    ]) {
+      await t.tap(f);
+      await t.pumpAndSettle();
+    }
+    final rule = repo.recurring.single;
+    expect(rule.active, isTrue);
+    final now = DateTime.now();
+    expect(
+      rule.nextDue.isBefore(DateTime(now.year, now.month, now.day)),
+      isFalse,
+    );
+    expect(rule.anchorDay, 15);
+  });
+
+  testWidgets('bulk update changes the ticked rules only', (t) async {
+    Recurring rule(String id, Frequency f, {bool active = true}) => Recurring(
+      id: id,
+      title: id,
+      type: TxType.expense,
+      amount: 100,
+      accountId: sampleAccounts().first.id,
+      frequency: f,
+      nextDue: DateTime(2035, 1, 15),
+      anchorDay: 15,
+      active: active,
+    );
+    final repo = _repo()
+      ..recurring = [
+        rule('m', Frequency.monthly, active: false),
+        rule('w', Frequency.weekly),
+      ];
+    Recurring of(String id) => repo.recurring.firstWhere((r) => r.id == id);
+    await _pump(t, const RecurringScreen(), repo);
+    Future<void> bulk(String action, {bool all = true}) async {
+      await t.tap(find.byKey(const Key('rules-menu')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Bulk update'));
+      await t.pumpAndSettle();
+      await t.tap(
+        find.byKey(all ? const Key('select-all') : const Key('rule-w')),
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('bulk-menu')));
+      await t.pumpAndSettle();
+      await t.tap(find.text(action));
+      await t.pumpAndSettle();
+    }
+
+    await bulk('Add on the 1st');
+    expect(of('m').onFirst, isTrue);
+    expect(of('w').onFirst, isFalse); // weekly cannot
+    await bulk('Make active');
+    expect(of('m').active, isTrue);
+    await bulk('Pause', all: false);
+    expect(of('m').active, isTrue);
+    expect(of('w').active, isFalse);
+    await bulk('Delete rule');
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(repo.recurring, hasLength(2));
+    await t.tap(find.byKey(const Key('bulk-menu')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Delete rule'));
+    await t.pumpAndSettle();
+    await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await t.pumpAndSettle();
+    expect(repo.recurring, isEmpty);
+  });
+
+  testWidgets('editing a rule keeps "add on the 1st" until it cannot apply', (
+    t,
+  ) async {
+    final repo = _repo()
+      ..recurring = [
+        Recurring(
+          id: 'r',
+          title: 'Rent',
+          type: TxType.expense,
+          amount: 100,
+          accountId: sampleAccounts().first.id,
+          frequency: Frequency.monthly,
+          nextDue: DateTime(2035, 1, 15),
+          anchorDay: 15,
+          onFirst: true,
+        ),
+      ];
+    await _pump(t, const RecurringScreen(), repo);
+    Future<void> save() async {
+      await t.ensureVisible(find.text('Save'));
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+    }
+
+    await t.tap(find.byKey(const Key('rule-r')));
+    await t.pumpAndSettle();
+    await save();
+    expect(repo.recurring.single.onFirst, isTrue);
+
+    await t.tap(find.byKey(const Key('rule-r')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Income'));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('on-first')), findsNothing);
+    await save();
+    expect(repo.recurring.single.onFirst, isFalse);
+  });
+
   group('Accounts page: layout and the visible actions', () {
     testWidgets('has a title, a balance card and its three sections', (
       t,

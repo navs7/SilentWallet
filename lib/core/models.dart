@@ -221,6 +221,7 @@ class Recurring {
   int anchorDay; // day-of-month for monthly rules
   DateTime? endDate;
   bool active;
+  bool onFirst; // monthly: enter it on the 1st of the month it is due in
   Recurring({
     required this.id,
     required this.title,
@@ -233,7 +234,13 @@ class Recurring {
     required this.anchorDay,
     this.endDate,
     this.active = true,
+    this.onFirst = false,
   });
+
+  /// Whether [nextDue]'s entry should exist by [today].
+  bool isDue(DateTime today) => onFirst && frequency == Frequency.monthly
+      ? nextDue.isBefore(DateTime(today.year, today.month + 1))
+      : !nextDue.isAfter(today);
 
   Map<String, Object?> toMap() => {
     'id': id,
@@ -247,6 +254,7 @@ class Recurring {
     'anchor_day': anchorDay,
     'end_date': endDate?.millisecondsSinceEpoch,
     'active': active ? 1 : 0,
+    'on_first': onFirst ? 1 : 0,
   };
 
   factory Recurring.fromMap(Map<String, Object?> m) => Recurring(
@@ -265,6 +273,7 @@ class Recurring {
         ? null
         : DateTime.fromMillisecondsSinceEpoch((m['end_date'] as num).toInt()),
     active: (m['active'] as num) == 1,
+    onFirst: m['on_first'] == 1,
   );
 }
 

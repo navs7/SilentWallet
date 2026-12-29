@@ -226,4 +226,23 @@ void main() {
     expect(categoryIcons.containsKey('other'), isTrue);
     expect(accountTypes.containsKey('Cash'), isTrue);
   });
+
+  test('on the 1st: due from the first day of the due month', () {
+    Recurring rule(DateTime next, {bool onFirst = true}) => Recurring(
+      id: 'r',
+      title: 't',
+      type: TxType.expense,
+      amount: 1,
+      accountId: 'a',
+      frequency: Frequency.monthly,
+      nextDue: next,
+      anchorDay: next.day,
+      onFirst: onFirst,
+    );
+    final jan15 = DateTime(2027, 1, 15);
+    expect(rule(jan15).isDue(DateTime(2026, 12, 31)), isFalse);
+    expect(rule(jan15).isDue(DateTime(2027, 1, 1)), isTrue);
+    expect(rule(jan15, onFirst: false).isDue(DateTime(2027, 1, 14)), isFalse);
+    expect(rule(jan15, onFirst: false).isDue(jan15), isTrue);
+  });
 }

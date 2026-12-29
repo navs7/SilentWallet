@@ -81,6 +81,12 @@ class FakeRepo extends Repo {
   }
 
   @override
+  Future<void> deleteRecurring(String id) async {
+    recurring = [...recurring.where((x) => x.id != id)];
+    notifyListeners();
+  }
+
+  @override
   Future<void> saveBudget(Budget b) async {
     budgets = [...budgets.where((x) => x.id != b.id), b];
     notifyListeners();

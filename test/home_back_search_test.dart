@@ -1216,6 +1216,22 @@ void main() {
       );
     });
 
+    testWidgets('Reset also clears the account just picked', (t) async {
+      await _pumpHome(t, txs: txs);
+      await openSearch(t);
+      await openSheet(t);
+      await pick(t, 'filter-account', 'HDFC Savings');
+      await t.tap(find.byKey(const Key('filter-reset')));
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('filter-account')),
+          matching: find.text('Any account'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('chips can be removed one by one or all at once', (t) async {
       await _pumpHome(t, txs: txs);
       await openSearch(t);

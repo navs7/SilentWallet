@@ -228,6 +228,19 @@ ThemeData buildTheme(Brightness b, [String palette = kDefaultPalette]) {
       foregroundColor: scheme.onPrimary,
     ),
     inputDecorationTheme: const InputDecorationTheme(isDense: true),
+    // every menu: the same rounded, outlined card
+    popupMenuTheme: PopupMenuThemeData(
+      color: scheme.surfaceContainer,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.black.withValues(alpha: dark ? 0.6 : 0.22),
+      elevation: 8,
+      menuPadding: const EdgeInsets.symmetric(vertical: 6),
+      iconColor: scheme.onSurfaceVariant,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
     dividerTheme: const DividerThemeData(space: 12),
   );
   return base.copyWith(

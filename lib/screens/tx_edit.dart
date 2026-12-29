@@ -15,6 +15,7 @@ import '../services/lock.dart';
 import '../theme.dart';
 import '../util.dart';
 import 'amount_pad.dart';
+import 'app_dropdown.dart';
 import 'widgets.dart';
 
 /// Add / edit transaction. The amount is typed on an in-app calculator keypad;
@@ -42,6 +43,9 @@ class _TxEditScreenState extends State<TxEditScreen> {
   bool _calc = false; // calculator row shown on the keypad
   Frequency? _repeat; // null = does not repeat (new entries only)
   DateTime? _repeatEnd; // optional last date of the repeat
+  bool _onFirst = false; // monthly expense: enter it on the 1st
+  bool get _repeatsOnFirst =>
+      _onFirst && _type == TxType.expense && _repeat == Frequency.monthly;
   final _noteCtl = TextEditingController();
   final _noteFocus = FocusNode();
   final _commentCtl = TextEditingController();
@@ -305,9 +309,22 @@ class _TxEditScreenState extends State<TxEditScreen> {
   }
 
   // ---------- repeat ----------
+  bool _dueNow(DateTime next) => Recurring(
+    id: '',
+    title: '',
+    type: _type,
+    amount: 0,
+    accountId: '',
+    frequency: _repeat!,
+    nextDue: next,
+    anchorDay: next.day,
+    onFirst: _repeatsOnFirst,
+  ).isDue(dayOf(DateTime.now()));
+
   void _repeatSheet() {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) {
           final fmt = DateFormat('d MMM yyyy');
@@ -325,7 +342,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
               ? null
               : nextOccurrence(first, _repeat!, anchorDay: first.day);
           return SafeArea(
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -359,6 +376,18 @@ class _TxEditScreenState extends State<TxEditScreen> {
                   ),
                   if (_repeat != null) ...[
                     const SizedBox(height: 8),
+                    if (_type == TxType.expense && _repeat == Frequency.monthly)
+                      SwitchListTile(
+                        key: const Key('on-first'),
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Add on the 1st of the month'),
+                        subtitle: const Text('Each entry keeps its own date'),
+                        value: _onFirst,
+                        onChanged: (v) {
+                          setState(() => _onFirst = v);
+                          set(() {});
+                        },
+                      ),
                     ListTile(
                       key: const Key('repeat-end'),
                       contentPadding: EdgeInsets.zero,
@@ -394,7 +423,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
                     ),
                     Text(
                       'Next one: ${fmt.format(next!)}'
-                      '${next.isAfter(dayOf(DateTime.now())) ? '' : ' — entries up to today will be added automatically'}',
+                      '${_dueNow(next) ? ' — entries due by now will be added automatically' : ''}',
                       key: const Key('repeat-next'),
                       style: TextStyle(color: cs.onSurfaceVariant),
                     ),
@@ -461,6 +490,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
           nextDue: nextOccurrence(first, _repeat!, anchorDay: first.day),
           anchorDay: first.day,
           endDate: _repeatEnd,
+          onFirst: _repeatsOnFirst,
         ),
       );
     }
@@ -542,21 +572,16 @@ class _TxEditScreenState extends State<TxEditScreen> {
     ValueChanged<String?> onChanged, {
     Key? key,
   }) {
-    return DropdownButtonFormField<String>(
+    return AppDropdown<String?>(
       key: key,
-      initialValue: value,
-      isDense: true,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: label,
-        border: const OutlineInputBorder(),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      ),
-      items: [
+      label: label,
+      value: value,
+      options: [
         for (final a in accounts)
-          DropdownMenuItem(
-            value: a.id,
-            child: Text(a.name, overflow: TextOverflow.ellipsis),
+          AppOption(
+            a.id,
+            a.name,
+            accountTypes[a.type] ?? Icons.account_balance_wallet,
           ),
       ],
       onChanged: onChanged,
@@ -578,26 +603,44 @@ class _TxEditScreenState extends State<TxEditScreen> {
         date: _date,
       );
       int? left;
+      var limit = 0; // of the tightest budget
       for (final b in budgets) {
         if (b.isOverall || !budgetCovers(b, draft)) continue;
         final spent = spentOn(b, _monthTxs, excludeId: widget.existing?.id);
         final rest = b.amount - spent - draft.amount;
-        if (left == null || rest < left) left = rest;
+        if (left == null || rest < left) (left, limit) = (rest, b.amount);
       }
       if (left == null) return const SizedBox.shrink();
+      final cs = Theme.of(context).colorScheme;
+      final used = limit - left;
+      // same thresholds as the Budgets tab
+      final state = left < 0
+          ? cs.error
+          : budgetLevel(used, limit) > 0
+          ? AppColors.of(context).warning
+          : null;
       return Padding(
         key: const Key('budget-left'),
         padding: const EdgeInsets.only(left: 8),
         // shrinks rather than cutting a money figure short
         child: FittedBox(
           fit: BoxFit.scaleDown,
-          child: _pill(
-            Icons.savings,
-            left < 0
-                ? 'Over ${money(-left, compact: true)}'
-                : '${money(left, compact: true)} left',
-            color: left < 0 ? Theme.of(context).colorScheme.error : null,
-            flex: false,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: (used / limit).clamp(0.0, 1.0)),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 420),
+            curve: Curves.easeOutCubic,
+            builder: (context, fill, _) => _pill(
+              // the shape changes too, so colour is not the only warning
+              state == null ? Icons.savings : Icons.warning_amber_rounded,
+              left! < 0
+                  ? 'Over ${money(-left, compact: true)}'
+                  : '${money(left, compact: true)} left',
+              color: state,
+              flex: false,
+              fill: fill,
+            ),
           ),
         ),
       );
@@ -611,6 +654,7 @@ class _TxEditScreenState extends State<TxEditScreen> {
     bool menu = false,
     bool flex = true,
     Color? color,
+    double? fill, // 0 to 1: how much of the pill is washed with [color]
   }) {
     final cs = Theme.of(context).colorScheme;
     final text = Text(
@@ -623,7 +667,10 @@ class _TxEditScreenState extends State<TxEditScreen> {
       height: 32,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: cs.surfaceContainer,
+        color: fill == null ? cs.surfaceContainer : null,
+        gradient: fill == null
+            ? null
+            : budgetFill(fill, color ?? cs.primary, cs.surfaceContainer),
         border: Border.all(color: cs.outlineVariant),
         borderRadius: BorderRadius.circular(99),
       ),
@@ -1191,4 +1238,14 @@ class _TxEditScreenState extends State<TxEditScreen> {
       ),
     );
   }
+}
+
+/// A hard-edged bar painted as the pill's background, so it takes no space.
+@visibleForTesting
+LinearGradient budgetFill(double fill, Color color, Color base) {
+  final tint = Color.alphaBlend(color.withValues(alpha: 0.16), base);
+  return LinearGradient(
+    colors: [tint, tint, base, base],
+    stops: [0, fill, fill, 1],
+  );
 }
