@@ -468,3 +468,72 @@ class _ScrollingEntriesState extends State<ScrollingEntries> {
     ),
   );
 }
+
+/// The icon and colour choices of a category or a goal.
+class IconColorPicker extends StatelessWidget {
+  final String icon;
+  final int color;
+  final ValueChanged<String> onIcon;
+  final ValueChanged<int> onColor;
+  const IconColorPicker({
+    super.key,
+    required this.icon,
+    required this.color,
+    required this.onIcon,
+    required this.onColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Icon'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final e in categoryIcons.entries)
+              InkWell(
+                onTap: () => onIcon(e.key),
+                borderRadius: BorderRadius.circular(24),
+                child: CircleAvatar(
+                  backgroundColor: icon == e.key
+                      ? cs.primary
+                      : cs.surfaceContainerHighest,
+                  child: Icon(
+                    e.value,
+                    color: icon == e.key ? cs.onPrimary : null,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        const Text('Colour'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final col in categoryColors)
+              InkWell(
+                onTap: () => onColor(col),
+                borderRadius: BorderRadius.circular(24),
+                child: CircleAvatar(
+                  radius: 18,
+                  backgroundColor: Color(col),
+                  child: color == col
+                      ? const Icon(Icons.check, color: Colors.white)
+                      : null,
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}

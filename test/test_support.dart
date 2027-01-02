@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:silentwallet/core/budget.dart';
 import 'package:silentwallet/core/models.dart';
 import 'package:silentwallet/core/repo.dart';
 import 'package:silentwallet/core/search.dart';
@@ -102,7 +103,7 @@ class FakeRepo extends Repo {
   }
 
   @override
-  Future<void> saveBudget(Budget b) async {
+  Future<void> saveBudget(Budget b, [DateTime? now]) async {
     budgets = [...budgets.where((x) => x.id != b.id), b];
     notifyListeners();
   }
@@ -111,6 +112,56 @@ class FakeRepo extends Repo {
   Future<void> deleteBudget(String id) async {
     _maybeFail();
     budgets = budgets.where((b) => b.id != id).toList();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> ensureMonths([DateTime? now]) async {}
+
+  @override
+  Future<void> countMonth(String month) async {
+    budgetMonths = [
+      ...budgetMonths.where((r) => r.month != month),
+      ...counted(budgetMonths.where((r) => r.month == month), budgets),
+    ];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> saveGoal(Goal g) async {
+    _maybeFail();
+    goals = [...goals.where((x) => x.id != g.id), g];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> deleteGoal(String id) async {
+    _maybeFail();
+    goals = goals.where((g) => g.id != id || g.brokenAt != null).toList();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setGullakDone(String month) async {
+    gullakDone = month;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> depositGoals(List<GoalSource> amounts, {String? done}) async {
+    _maybeFail();
+    gullakDone = done ?? gullakDone;
+    for (final a in amounts) {
+      goals.singleWhere((g) => g.id == a.goalId).saved += a.amount;
+    }
+    goalSources = [...goalSources, ...amounts];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> takeFromGoal(String goalId, int amount) async {
+    _maybeFail();
+    goals.singleWhere((g) => g.id == goalId).saved -= amount;
     notifyListeners();
   }
 

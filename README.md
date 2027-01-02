@@ -12,6 +12,8 @@ An offline expense manager for Android. **Everything stays on the phone** — no
 - Built-in categories plus your own (custom name, icon and colour)
 - A month card on Transactions showing what is left of your income
 - Monthly budgets on a Budgets tab: overall, per category or per word in the note, with what is left, safe spend per day, the expenses behind each budget, a limit slider marked with the saved amount and the recent average, a label on the Add screen that fills as the budget is used, and a notification at 80% and 100%
+- Budget history: each ended month with its limits and what was spent (months before this feature are marked as estimates; **Count this month** confirms their limits so their leftover reaches e-Gullak)
+- e-Gullak: a piggy bank with several goals, filled from what is left of the budgets you pick; link a budget to a goal and move its leftover in one tap at month end. The unsaved leftover is listed by budget, and **Add money** is filled in from the linked one. It is a record only: account balances do not change
 - Add screen with the categories as an icon grid that stays on screen while you type the note
 - Five colour themes (Green, Indigo, Charcoal, Terracotta, Plum), each with a light and dark look; changing theme or colour sends a colour wash across the screen
 - Bottom tabs with a pill that glides to the selected tab; tapping a tab scrolls it back to the top
@@ -88,8 +90,8 @@ lib/
   util.dart              money formatting / parsing, dialogs
   core/
     crypto.dart          Keystore keys, AES-GCM helpers, backup container
-    models.dart          Account, Category, Tx, Recurring, Budget, date rules
-    budget.dart          budget sums, alert levels, suggested limit
+    models.dart          Account, Category, Tx, Recurring, Budget, BudgetMonth, Goal, date rules
+    budget.dart          budget sums, alert levels, suggested limit, e-Gullak pot
     repo.dart            encrypted SQLite data layer, receipts, recurring engine
   services/              settings, app lock, local notifications, budget alerts, backup/CSV
   screens/               transactions, reports, budgets, accounts, categories,
@@ -104,7 +106,7 @@ The app uses [Inter](https://github.com/rsms/inter), bundled in `assets/fonts` (
 
 ## Tests
 
-`flutter test` runs unit tests for money parsing/formatting, recurring-date rules (month-end and leap years), model serialisation, and the encryption and backup format (wrong password, tampering, truncated files), plus widget tests for the screens (layout on several phone sizes, search, editing) against a fake data layer. `test/budget_test.dart` covers budget sums and alerts. `test/repo_db_test.dart` runs the real SQL (balances, the database upgrade, old-format and failed restores, a backup round trip) on plain SQLite through `sqflite_common_ffi`. Recurring catch-up (apart from the add-on-the-1st rule), SQLCipher and biometrics are checked manually on a device.
+`flutter test` runs unit tests for money parsing/formatting, recurring-date rules (month-end and leap years), model serialisation, and the encryption and backup format (wrong password, tampering, truncated files), plus widget tests for the screens (layout on several phone sizes, search, editing) against a fake data layer. `test/budget_test.dart` covers budget sums and alerts, `test/gullak_test.dart` the leftover sums and the e-Gullak screens. `test/repo_db_test.dart` runs the real SQL (balances, the database upgrade, old-format and failed restores, a backup round trip) on plain SQLite through `sqflite_common_ffi`. Recurring catch-up (apart from the add-on-the-1st rule), SQLCipher and biometrics are checked manually on a device.
 
 ## Tech stack
 

@@ -128,7 +128,11 @@ class _GateState extends State<_Gate> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       final alerts = context.read<BudgetAlerts?>();
       // a new month or a recurring entry may have changed the budgets
-      context.read<Repo>().processRecurring().then((_) => alerts?.check());
+      final repo = context.read<Repo>();
+      repo
+          .processRecurring()
+          .then((_) => repo.ensureMonths())
+          .then((_) => alerts?.check());
       context.read<ReminderService>().refresh();
     }
   }

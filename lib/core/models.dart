@@ -284,12 +284,16 @@ class Budget {
   String? note; // matched inside an entry's note; with no category: overall
   int amount; // paise
   String? alerted; // 'yyyy-MM:level' already notified
+  bool feeds; // what is left over can go into e-Gullak
+  String? goalId; // the goal month end offers it to
   Budget({
     required this.id,
     this.categoryId,
     this.note,
     required this.amount,
     this.alerted,
+    this.feeds = false,
+    this.goalId,
   });
 
   bool get isOverall => categoryId == null && note == null;
@@ -300,6 +304,8 @@ class Budget {
     'note': note,
     'amount': amount,
     'alerted': alerted,
+    'feeds': feeds ? 1 : 0,
+    'goal_id': goalId,
   };
 
   factory Budget.fromMap(Map<String, Object?> m) => Budget(
@@ -308,6 +314,120 @@ class Budget {
     note: m['note'] as String?,
     amount: (m['amount'] as num).toInt(),
     alerted: m['alerted'] as String?,
+    // missing in data saved before e-Gullak
+    feeds: m['feeds'] == 1,
+    goalId: m['goal_id'] as String?,
+  );
+}
+
+/// 'yyyy-MM': sorts as text and does not move with the time zone.
+String monthKey(DateTime d) =>
+    '${d.year}-${d.month.toString().padLeft(2, '0')}';
+
+DateTime monthOf(String key) =>
+    DateTime(int.parse(key.substring(0, 4)), int.parse(key.substring(5)));
+
+/// A budget as it stood in one month. What was spent is not kept: it follows
+/// the entries.
+class BudgetMonth {
+  final String budgetId;
+  final String month; // 'yyyy-MM'
+  final String? categoryId;
+  final String? note;
+  final String name; // outlives the category
+  final int amount; // paise
+  final bool feeds;
+  final bool estimated; // from before limits were saved: never adds money
+  BudgetMonth({
+    required this.budgetId,
+    required this.month,
+    this.categoryId,
+    this.note,
+    required this.name,
+    required this.amount,
+    this.feeds = false,
+    this.estimated = false,
+  });
+
+  /// For the sums in budget.dart.
+  Budget get budget => Budget(
+    id: budgetId,
+    categoryId: categoryId,
+    note: note,
+    amount: amount,
+    feeds: feeds,
+  );
+
+  Map<String, Object?> toMap() => {
+    'budget_id': budgetId,
+    'month': month,
+    'category_id': categoryId,
+    'note': note,
+    'name': name,
+    'amount': amount,
+    'feeds': feeds ? 1 : 0,
+    'estimated': estimated ? 1 : 0,
+  };
+
+  factory BudgetMonth.fromMap(Map<String, Object?> m) => BudgetMonth(
+    budgetId: m['budget_id'] as String,
+    month: m['month'] as String,
+    categoryId: m['category_id'] as String?,
+    note: m['note'] as String?,
+    name: m['name'] as String,
+    amount: (m['amount'] as num).toInt(),
+    feeds: m['feeds'] == 1,
+    estimated: m['estimated'] == 1,
+  );
+}
+
+/// One e-Gullak goal. [saved] is a tally: no account changes.
+class Goal {
+  final String id;
+  String name;
+  int target; // paise
+  int saved; // paise
+  DateTime? targetDate;
+  String icon;
+  int color;
+  DateTime? brokenAt; // emptied and spent; kept in the finished list
+  Goal({
+    required this.id,
+    required this.name,
+    required this.target,
+    this.saved = 0,
+    this.targetDate,
+    this.icon = 'savings',
+    required this.color,
+    this.brokenAt,
+  });
+
+  IconData get iconData => categoryIcons[icon] ?? Icons.savings;
+
+  Map<String, Object?> toMap() => {
+    'id': id,
+    'name': name,
+    'target': target,
+    'saved': saved,
+    'target_date': targetDate?.millisecondsSinceEpoch,
+    'icon': icon,
+    'color': color,
+    'broken_at': brokenAt?.millisecondsSinceEpoch,
+  };
+
+  static DateTime? _date(Object? v) => v == null
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch((v as num).toInt());
+
+  factory Goal.fromMap(Map<String, Object?> m) => Goal(
+    id: m['id'] as String,
+    name: m['name'] as String,
+    target: (m['target'] as num).toInt(),
+    saved: (m['saved'] as num).toInt(),
+    targetDate: _date(m['target_date']),
+    icon: m['icon'] as String,
+    color: (m['color'] as num).toInt(),
+    brokenAt: _date(m['broken_at']),
   );
 }
 
@@ -354,3 +474,6 @@ DateTime nextOccurrence(DateTime d, Frequency f, {int? anchorDay}) {
   }
   return (nextDue: nextDue, anchorDay: anchorDay);
 }
+
+/// How much of a goal's money was taken from one budget's leftover.
+typedef GoalSource = ({String goalId, String budgetId, int amount});

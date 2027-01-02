@@ -30,6 +30,8 @@ It has no internet permission, no account, no ads and no cloud. Nothing you ente
 | See where money went | **Reports** tab; tap a category to see its entries, and an entry to edit it |
 | Set a monthly limit | **Budgets** tab → **Add**: for everything, one category, or a word in your notes, then drag the slider |
 | See, edit or delete a budget | **Budgets** tab: tap a row to see its expenses, and an expense to edit it; **⋮** to edit or delete |
+| Look back at past months | **Budgets** tab → **History**. An estimated month adds nothing to e-Gullak until you open it and tap **Count this month** |
+| Save what is left over | Edit a budget and set **Leftover goes to**: **Decide later** or a goal. After the month ends, **Budgets** → **e-Gullak**: tap **Move** for a linked goal, or add the money to any goal. **Take out** returns it; **Break gullak** marks it spent (a record only; no money moves and nothing is added to Transactions) |
 | Add a bank / cash / UPI account | **Accounts** tab → Your accounts → **Add** |
 | Copy an entry (same amount, account, category, note) | Tap the entry, then the copy button next to the bin at the top; change anything you like and **Save** |
 | Add a longer comment to an entry | The comment button 💬 beside **Save** |

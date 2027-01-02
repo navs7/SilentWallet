@@ -14,6 +14,7 @@ import 'package:silentwallet/screens/widgets.dart';
 import 'package:silentwallet/services/lock.dart';
 import 'package:silentwallet/services/settings.dart';
 import 'package:silentwallet/theme.dart';
+import 'package:silentwallet/util.dart';
 
 import 'test_support.dart';
 
@@ -628,8 +629,15 @@ void main() {
         final header = find.byKey(
           Key('day-header-${d2.year}-${d2.month}-${d2.day}'),
         );
+        // the 2nd can be today or yesterday, which the header says in words
+        final near = dayLabel(d2);
         expect(
-          find.descendant(of: header, matching: find.textContaining('2 ')),
+          find.descendant(
+            of: header,
+            matching: find.textContaining(
+              near == 'Today' || near == 'Yesterday' ? near : '2 ',
+            ),
+          ),
           findsWidgets,
         );
       },

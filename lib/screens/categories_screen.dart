@@ -44,50 +44,11 @@ Future<void> showCategoryEditor(
               autofocus: c == null,
             ),
             const SizedBox(height: 16),
-            const Text('Icon'),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final e in categoryIcons.entries)
-                  InkWell(
-                    onTap: () => set(() => icon = e.key),
-                    borderRadius: BorderRadius.circular(24),
-                    child: CircleAvatar(
-                      backgroundColor: icon == e.key
-                          ? Theme.of(ctx).colorScheme.primary
-                          : Theme.of(ctx).colorScheme.surfaceContainerHighest,
-                      child: Icon(
-                        e.value,
-                        color: icon == e.key
-                            ? Theme.of(ctx).colorScheme.onPrimary
-                            : null,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const Text('Colour'),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final col in categoryColors)
-                  InkWell(
-                    onTap: () => set(() => color = col),
-                    borderRadius: BorderRadius.circular(24),
-                    child: CircleAvatar(
-                      radius: 18,
-                      backgroundColor: Color(col),
-                      child: color == col
-                          ? const Icon(Icons.check, color: Colors.white)
-                          : null,
-                    ),
-                  ),
-              ],
+            IconColorPicker(
+              icon: icon,
+              color: color,
+              onIcon: (v) => set(() => icon = v),
+              onColor: (v) => set(() => color = v),
             ),
             const SizedBox(height: 16),
             Row(

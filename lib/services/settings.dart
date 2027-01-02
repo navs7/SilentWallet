@@ -50,6 +50,9 @@ class Settings extends ChangeNotifier {
     _ => ThemeMode.system,
   };
 
+  /// Read only: where database 7 and older kept [Repo.gullakDone].
+  String? get gullakDone => _p.getString('gullak_done');
+
   /// Name of the chosen colour theme (a key of `palettes` in theme.dart).
   String get palette => _p.getString('palette') ?? 'green';
 

@@ -9,6 +9,8 @@ import '../theme.dart';
 import '../util.dart';
 import 'limit_slider.dart';
 import 'app_dropdown.dart';
+import 'budget_history.dart';
+import 'gullak.dart';
 import 'motion.dart';
 import 'widgets.dart';
 
@@ -16,17 +18,21 @@ String _name(Repo repo, Budget b) => b.isOverall
     ? 'Overall'
     : b.note ?? repo.category(b.categoryId)?.name ?? 'Category';
 
-/// Monthly limits and how much of each is used this month.
+/// Monthly limits and how much of each is used this month, past months, and
+/// the e-Gullak their leftover goes into.
 class BudgetsScreen extends StatefulWidget {
   const BudgetsScreen({super.key});
   @override
   State<BudgetsScreen> createState() => _BudgetsScreenState();
 }
 
+enum _View { month, history, gullak }
+
 class _BudgetsScreenState extends State<BudgetsScreen> {
-  // Read once per change (and again when the month turns).
-  Future<List<Tx>>? _txs;
-  (int, DateTime)? _seen;
+  // Read once per change. Every view sums from all entries.
+  Future<List<Tx>>? _all;
+  int? _seen;
+  _View _view = _View.month;
   // the day and month can turn while the app is away
   late final _resume = AppLifecycleListener(onResume: () => setState(() {}));
 
@@ -47,15 +53,19 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
     final repo = context.watch<Repo>();
     final today = DateTime.now();
     final month = monthRange(today);
-    final key = (repo.version, month.from);
-    if (_seen != key) {
-      _seen = key;
-      _txs = repo.txBetween(month.from, month.to);
+    if (_seen != repo.version) {
+      _seen = repo.version;
+      // shortcut: reads every entry on each change; sum in SQL if this lags
+      _all = repo.allTx();
     }
     return FutureBuilder<List<Tx>>(
-      future: _txs,
+      future: _all,
       builder: (context, snap) {
-        final txs = snap.data ?? const <Tx>[];
+        final all = snap.data;
+        final txs = [
+          for (final t in all ?? const <Tx>[])
+            if (!t.date.isBefore(month.from) && t.date.isBefore(month.to)) t,
+        ];
         final theme = Theme.of(context);
         final overall = repo.budgets.where((b) => b.isOverall);
         // closest to (or furthest past) the limit first
@@ -86,59 +96,108 @@ class _BudgetsScreenState extends State<BudgetsScreen> {
                       style: theme.textTheme.headlineSmall,
                     ),
                   ),
-                  TextButton.icon(
-                    key: const Key('add-budget'),
-                    onPressed: () => showBudgetEditor(context, null),
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add'),
+                  // kept in place on History, so the switcher does not jump
+                  Visibility(
+                    visible: _view != _View.history,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: TextButton.icon(
+                      key: const Key('add-budget'),
+                      onPressed: () => _view == _View.gullak
+                          ? showGoalEditor(context, null)
+                          : showBudgetEditor(context, null),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: Text(_view == _View.gullak ? 'Goal' : 'Add'),
+                    ),
                   ),
                 ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Text(
-                // the day count explains the "today" mark on the bars
-                '${month.label} · day ${today.day} of $days',
-                style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+              child: SegmentedButton<_View>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: _View.month,
+                    label: _SegmentLabel('This month'),
+                  ),
+                  ButtonSegment(
+                    value: _View.history,
+                    label: _SegmentLabel('History'),
+                  ),
+                  ButtonSegment(
+                    value: _View.gullak,
+                    label: _SegmentLabel('e-Gullak'),
+                  ),
+                ],
+                selected: {_view},
+                onSelectionChanged: (s) => setState(() => _view = s.first),
               ),
             ),
-            if (repo.budgets.isEmpty) const _Empty(),
-            for (final b in overall)
-              _BudgetCard(
-                budget: b,
-                spent: spentOn(b, txs),
-                today: today,
-                pace: pace,
-              ),
-            if (others.isNotEmpty)
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    for (final (i, (b, spent)) in others.indexed) ...[
-                      // keyed: rows re-sort, an open one must stay open
-                      Column(
-                        key: ValueKey(b.id),
-                        children: [
-                          if (i > 0) const Divider(height: 1),
-                          _BudgetRow(
-                            budget: b,
-                            spent: spent,
-                            pace: pace,
-                            txs: txs,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
+            // no sums until the entries are read: nothing spent would look saved
+            if (_view == _View.history && all != null)
+              BudgetHistory(txs: all, today: today),
+            if (_view == _View.gullak && all != null)
+              GullakView(txs: all, today: today),
+            if (_view == _View.month) ...[
+              if (all != null) GullakMonthCard(txs: all, today: today),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Text(
+                  // the day count explains the "today" mark on the bars
+                  '${month.label} · day ${today.day} of $days',
+                  style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                 ),
               ),
+              if (repo.budgets.isEmpty) const _Empty(),
+              for (final b in overall)
+                _BudgetCard(
+                  budget: b,
+                  spent: spentOn(b, txs),
+                  today: today,
+                  pace: pace,
+                ),
+              if (others.isNotEmpty)
+                Card(
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      for (final (i, (b, spent)) in others.indexed) ...[
+                        // keyed: rows re-sort, an open one must stay open
+                        Column(
+                          key: ValueKey(b.id),
+                          children: [
+                            if (i > 0) const Divider(height: 1),
+                            BudgetRow(
+                              budget: b,
+                              spent: spent,
+                              pace: pace,
+                              txs: txs,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
           ],
         );
       },
     );
   }
+}
+
+/// One line, shrunk if large text would wrap it.
+class _SegmentLabel extends StatelessWidget {
+  final String text;
+  const _SegmentLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, child: Text(text, maxLines: 1));
 }
 
 class _Empty extends StatelessWidget {
@@ -172,10 +231,6 @@ class _Empty extends StatelessWidget {
   );
 }
 
-String _status(int spent, int limit) => spent > limit
-    ? 'Over by ${money(spent - limit, compact: true)}'
-    : '${money(limit - spent, compact: true)} left';
-
 /// Said in words as well as colour once 80% is reached.
 String? _warning(int spent, int limit) => spent > limit
     ? null // the status already says "Over by"
@@ -189,7 +244,7 @@ String? _warning(int spent, int limit) => spent > limit
 Widget _bar(
   int spent,
   int limit,
-  double pace, {
+  double? pace, {
   required Color color,
   required Color track,
   required Color mark,
@@ -205,10 +260,13 @@ Widget _bar(
         color: color,
         backgroundColor: track,
       ),
-      Align(
-        alignment: Alignment(pace * 2 - 1, 0),
-        child: Container(width: 2, height: 12, color: mark),
-      ),
+      // with nothing spent, the mark alone reads as a filled bar
+      if (pace != null && spent > 0)
+        Align(
+          key: const Key('today-mark'),
+          alignment: Alignment(pace * 2 - 1, 0),
+          child: Container(width: 2, height: 12, color: mark),
+        ),
     ],
   ),
 );
@@ -268,7 +326,7 @@ class _BudgetCard extends StatelessWidget {
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
           child: RollingText(
-            _status(spent, limit),
+            budgetStatus(spent, limit),
             value: (limit - spent).abs(),
             style: TextStyle(
               fontSize: 32,
@@ -315,22 +373,28 @@ class _BudgetCard extends StatelessWidget {
   }
 }
 
-class _BudgetRow extends StatefulWidget {
+/// One budget: what is used of it, opening onto the expenses behind that.
+class BudgetRow extends StatefulWidget {
   final Budget budget;
   final int spent;
-  final double pace;
-  final List<Tx> txs; // this month, every budget's
-  const _BudgetRow({
+  final double? pace; // null for a past month
+  final List<Tx> txs; // that month, every budget's
+  final bool editable; // false for a past month: no menu, no swipe
+  final String? name; // as it was, for a past month
+  const BudgetRow({
+    super.key,
     required this.budget,
     required this.spent,
-    required this.pace,
     required this.txs,
+    this.pace,
+    this.editable = true,
+    this.name,
   });
   @override
-  State<_BudgetRow> createState() => _BudgetRowState();
+  State<BudgetRow> createState() => _BudgetRowState();
 }
 
-class _BudgetRowState extends State<_BudgetRow> {
+class _BudgetRowState extends State<BudgetRow> {
   bool _open = false;
 
   void _toggle() => setState(() => _open = !_open);
@@ -344,7 +408,7 @@ class _BudgetRowState extends State<_BudgetRow> {
     if (txs.isEmpty) {
       return const Padding(
         padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Text('No expenses this month.'),
+        child: Text('No expenses in this month.'),
       );
     }
     return ScrollingEntries(txs: txs, color: color);
@@ -373,6 +437,7 @@ class _BudgetRowState extends State<_BudgetRow> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SwipeToDelete(
+          enabled: widget.editable,
           ask: () async {
             final yes = await _askDelete(context);
             if (yes && mounted) setState(() => _open = false);
@@ -385,7 +450,11 @@ class _BudgetRowState extends State<_BudgetRow> {
             contentPadding: const EdgeInsets.only(left: 16, right: 4),
             horizontalTitleGap: 12,
             leading: IconBox(
-              budget.note != null ? Icons.notes : c?.iconData ?? Icons.category,
+              budget.note != null
+                  ? Icons.notes
+                  : budget.isOverall
+                  ? Icons.account_balance_wallet
+                  : c?.iconData ?? Icons.category,
               color,
             ),
             trailing: Row(
@@ -403,7 +472,10 @@ class _BudgetRowState extends State<_BudgetRow> {
                     child: const Icon(Icons.expand_more),
                   ),
                 ),
-                _BudgetMenu(budget),
+                if (widget.editable)
+                  _BudgetMenu(budget)
+                else
+                  const SizedBox(width: 8),
               ],
             ),
             title: Column(
@@ -415,12 +487,12 @@ class _BudgetRowState extends State<_BudgetRow> {
                   spacing: 8,
                   children: [
                     Text(
-                      _name(repo, budget),
+                      widget.name ?? _name(repo, budget),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      _status(spent, limit),
+                      budgetStatus(spent, limit),
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontFeatures: kTabularFigures,
@@ -522,6 +594,8 @@ class _BudgetEditorState extends State<_BudgetEditor> {
   String? _categoryId;
   final _note = TextEditingController();
   int? _picked; // the limit, once the user has moved it
+  // where the leftover goes: whether it feeds e-Gullak, and into which goal
+  (bool, String?) _leftover = (false, null);
   (Object, int?)? _average; // what it was worked out for, and the result
   List<Tx> _all = [];
   bool _saving = false;
@@ -538,6 +612,11 @@ class _BudgetEditorState extends State<_BudgetEditor> {
         ? BudgetTarget.overall
         : BudgetTarget.note;
     _categoryId = b?.categoryId;
+    // a link to a finished or deleted goal falls back to deciding later
+    final linked = context.read<Repo>().goals.any(
+      (g) => g.id == b?.goalId && g.brokenAt == null,
+    );
+    _leftover = (b?.feeds ?? false, linked ? b!.goalId : null);
     _note.text = b?.note ?? '';
     context.read<Repo>().allTx().then((all) {
       if (mounted) setState(() => _all = all);
@@ -550,6 +629,34 @@ class _BudgetEditorState extends State<_BudgetEditor> {
     super.dispose();
   }
 
+  /// An overall budget limits what e-Gullak can get, so nothing counts twice.
+  bool _capped(Repo repo) =>
+      _target == BudgetTarget.overall || repo.budgets.any((o) => o.isOverall);
+
+  void _explainOverlap(BuildContext context) => showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Counted twice'),
+      scrollable: true,
+      content: const Text(
+        'One expense can count in two budgets, so their leftovers can '
+        'overlap.\n\n'
+        'Example: Sports ₹2,000 and pickleball ₹1,000. You spend ₹400 on '
+        'pickleball, filed under Sports.\n\n'
+        'Sports leaves ₹1,600 and pickleball leaves ₹600. e-Gullak gets '
+        '₹2,200, but you saved at most ₹1,600.\n\n'
+        'To stop this, add an Overall budget, or set “Leftover goes to” to '
+        'Nothing on one of the two.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Got it'),
+        ),
+      ],
+    ),
+  );
+
   /// The budget as filled in, or null while its target is missing.
   Budget? _draft(int amount) {
     final word = _note.text.trim();
@@ -560,6 +667,8 @@ class _BudgetEditorState extends State<_BudgetEditor> {
       categoryId: _target == BudgetTarget.category ? _categoryId : null,
       note: _target == BudgetTarget.note ? word : null,
       amount: amount,
+      feeds: _leftover.$1,
+      goalId: _leftover.$2,
     );
   }
 
@@ -624,10 +733,10 @@ class _BudgetEditorState extends State<_BudgetEditor> {
         .toList();
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        16,
-        16,
-        16,
-        16 + MediaQuery.viewInsetsOf(context).bottom,
+        20,
+        20,
+        20,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
       ),
       child: SingleChildScrollView(
         child: Column(
@@ -638,7 +747,7 @@ class _BudgetEditorState extends State<_BudgetEditor> {
               widget.existing == null ? 'New budget' : 'Edit budget',
               style: Theme.of(context).textTheme.titleLarge,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             SegmentedButton<BudgetTarget>(
               showSelectedIcon: false,
               segments: const [
@@ -655,7 +764,7 @@ class _BudgetEditorState extends State<_BudgetEditor> {
               selected: {_target},
               onSelectionChanged: (s) => setState(() => _target = s.first),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 20),
             if (_target == BudgetTarget.category)
               AppDropdown<String?>(
                 key: const Key('budget-category'),
@@ -678,14 +787,53 @@ class _BudgetEditorState extends State<_BudgetEditor> {
                 ),
                 onChanged: (_) => setState(() {}),
               ),
-            const SizedBox(height: 8),
+            // the overall budget has no field here, so no second gap
+            if (_target != BudgetTarget.overall) const SizedBox(height: 24),
             LimitSlider(
               value: _limit,
               saved: widget.existing?.amount,
               average: _suggested(),
               onChanged: (v) => setState(() => _picked = v),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 24),
+            AppDropdown<(bool, String?)>(
+              key: const Key('budget-leftover'),
+              label: 'Leftover goes to',
+              value: _leftover,
+              options: [
+                const AppOption((false, null), 'Nothing', Icons.block),
+                const AppOption((true, null), 'Decide later', Icons.savings),
+                for (final g in repo.goals)
+                  if (g.brokenAt == null)
+                    AppOption((true, g.id), g.name, g.iconData, Color(g.color)),
+              ],
+              onChanged: (v) => setState(() => _leftover = v),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 0, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _capped(repo)
+                          ? 'Counted from this month'
+                          // nothing caps them: the same rupees can be in two
+                          : 'Without an overall budget, overlapping picks can '
+                                'count the same money twice',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  if (!_capped(repo))
+                    IconButton(
+                      key: const Key('overlap-info'),
+                      tooltip: 'What does this mean?',
+                      icon: const Icon(Icons.info_outline, size: 20),
+                      onPressed: () => _explainOverlap(context),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
             Row(
               children: [
                 if (widget.existing != null)
